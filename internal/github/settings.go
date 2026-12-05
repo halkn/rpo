@@ -72,7 +72,7 @@ type ruleset struct {
 	} `json:"rules"`
 }
 
-// findRuleset passes includes_parents=false: the default mixes in organization
+// rulesetID passes includes_parents=false: the default mixes in organization
 // and enterprise rulesets, whose ids belong to another owner. Updating one is
 // refused, and the repository would be left with no ruleset of its own.
 func (c *Client) rulesetID(ctx context.Context, nwo string) (int64, bool, error) {

@@ -70,7 +70,19 @@ func TestCacheRoundTripAndPartialFailure(t *testing.T) {
 	c = LoadCache(path)
 	// A failed listing must not shrink what the cache holds.
 	c.Record(Result{Source: GitHub, Repos: nil, Err: errors.New("boom")}, now)
-	if got := rels(c.Repos()); !slices.Equal(got, []string{"github.com/halkn/a"}) {
+	if got := rels(c.Repos([]string{GitHub})); !slices.Equal(got, []string{"github.com/halkn/a"}) {
+		t.Errorf("Repos = %q", got)
+	}
+}
+
+// A source no longer asked (az uninstalled) would otherwise keep offering
+// its stale repositories, with no fresh listing to replace them.
+func TestCacheReposOfTheGivenSourcesOnly(t *testing.T) {
+	c := LoadCache(filepath.Join(t.TempDir(), "remote.json"))
+	now := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	c.Record(Result{Source: GitHub, Repos: []Repo{{Host: "github.com", Path: "halkn/a"}}}, now)
+	c.Record(Result{Source: Azure, Repos: []Repo{{Host: "dev.azure.com", Path: "org/p/b"}}}, now)
+	if got := rels(c.Repos([]string{GitHub})); !slices.Equal(got, []string{"github.com/halkn/a"}) {
 		t.Errorf("Repos = %q", got)
 	}
 }
@@ -80,7 +92,7 @@ func TestLoadCacheIgnoresGarbage(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := LoadCache(path).Repos(); got != nil {
+	if got := LoadCache(path).Repos([]string{GitHub}); got != nil {
 		t.Errorf("Repos = %v", got)
 	}
 }

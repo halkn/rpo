@@ -201,11 +201,14 @@ func (c Cache) Save(path string) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// Repos is every cached repository, in source order.
-func (c Cache) Repos() []Repo {
+// Repos is the cached repositories of sources, in source order. A source left
+// out is not being fetched, so nothing would replace its stale entries.
+func (c Cache) Repos(sources []string) []Repo {
 	var out []Repo
 	for _, n := range slices.Sorted(maps.Keys(c.Sources)) {
-		out = append(out, c.Sources[n].Repos...)
+		if slices.Contains(sources, n) {
+			out = append(out, c.Sources[n].Repos...)
+		}
 	}
 	return out
 }

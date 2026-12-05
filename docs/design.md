@@ -6,6 +6,7 @@ rpo の振る舞いを変えるときに守る基準と、採らなかった選�
 
 - stdout には結果（パス・一覧・設定の報告）だけを出す。git の出力と進捗は stderr に送る。`cd "$(rpo get ...)"` と `dir=$(rpo get)` がパスだけを受け取るため
 - 引数を渡したコマンドは対話しない。選ぶ画面を開くのは引数なしの `get` だけで、stdin と stderr が端末のときに限る。画面は `/dev/tty` に描く
+- `create` で設定の適用が失敗しても、clone のパスは stdout に出してから失敗を返す。clone はできているので、`cd "$(rpo create ...)"` がそこへ移れるように
 - git が失敗したときは git の終了コードを返す。選ぶ画面の中止は 130（fzf と同じ）を返し、呼び出し側が fzf と同じ扱いをできるようにする
 - `-h` / `--help` は同じ行の他の引数より優先する。空文字列も 1 つの引数として数える（`get '' x` を `get x` として扱わない）
 
@@ -18,6 +19,7 @@ rpo の振る舞いを変えるときに守る基準と、採らなかった選�
 - host は小文字にそろえる。owner 以下は大文字小文字を保ち、既存の clone は大文字小文字だけが違うディレクトリでも同じリポジトリとみなす（`Location.Find`）。owner 以下まで小文字にすると既存の clone の置き場所が変わるため。macOS と Linux で `get` と `remote --missing` の答えをそろえるために、こうしている
 - `<host>/<path>` の形の spec はエスケープしていない名前として読み、clone URL を作るときに各要素をエスケープする（`remote` の出力をそのまま `get` に渡せるように）
 - Azure DevOps の旧 URL（`<org>.visualstudio.com/[DefaultCollection/]<project>/_git/<repo>`）は `dev.azure.com/<org>/<project>/<repo>` に置く
+- project を省いた `dev.azure.com/<org>/_git/<repo>`（旧 URL も同じ）は、project 名がリポジトリ名と同じものとして `dev.azure.com/<org>/<repo>/<repo>` に置く。`remote` は project を含めて一覧するので、置き場所をそれとそろえる
 - `remote` が出す `dev.azure.com/<org>/<project>/<repo>` は、`get` がそのまま受け取れる形にする（`_git` を補って clone URL にする）
 
 ## リモートの一覧
@@ -27,6 +29,7 @@ rpo の振る舞いを変えるときに守る基準と、採らなかった選�
 - 置き場所はサービスが返した clone URL から決め、名前から組み立てない
 - 「未 clone」は、毎回ファイルシステムで判定する。キャッシュしない
 - 一覧のキャッシュ（`$XDG_CACHE_HOME/rpo/remote.json`）は選ぶ画面を先に開くためだけに使う。`remote` は毎回取り直す。取得に失敗した source のキャッシュは上書きしない
+- 選ぶ画面はキャッシュのうち今回取り直す source の分だけを出す。取り直さない source（az を外した後の Azure など）は、古い項目を置き換えるものが届かないため
 
 複数の Azure DevOps org を扱うことになったら、そのときに設定ファイルで org の一覧を持てるようにする。それまでは設定ファイルを持たない。
 

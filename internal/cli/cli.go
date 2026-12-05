@@ -248,6 +248,11 @@ func cmdGet(ctx context.Context, args []string, env Env) error {
 		return err
 	}
 	if !given {
+		// The picker lists repositories with no clone, so there is nothing for
+		// -u to update.
+		if p.has("update") {
+			return &usageError{err: errors.New("rpo get: -u needs a repository"), usage: u + "\n"}
+		}
 		return getInteractive(ctx, env, u)
 	}
 	if spec == "" {
@@ -337,6 +342,9 @@ func cmdCreate(ctx context.Context, args []string, env Env) error {
 		return err
 	}
 	if err := client.Apply(ctx, r.FullName, r.Private); err != nil {
+		// The clone is there either way, and a caller doing cd "$(rpo create)"
+		// needs its path.
+		fmt.Fprintln(env.Stdout, dir)
 		return fmt.Errorf("rpo create: %s was cloned to %s but its settings did not all apply: %w", r.FullName, dir, err)
 	}
 	if r.Private && len(github.Skipped) > 0 {
@@ -436,7 +444,12 @@ func cmdRemote(ctx context.Context, args []string, env Env) error {
 	if len(p.operands) > 0 {
 		return &usageError{err: errors.New("rpo remote: takes no operand"), usage: u + "\n"}
 	}
-	srcs, err := sources(env, p.value("source"))
+	only := p.value("source")
+	// "" means every source to sources(), which --source= must not mean.
+	if p.has("source") && only == "" {
+		return errors.New(`rpo remote: unknown source "" (github or azure)`)
+	}
+	srcs, err := sources(env, only)
 	if err != nil {
 		return err
 	}

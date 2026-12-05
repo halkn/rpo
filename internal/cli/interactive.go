@@ -72,12 +72,12 @@ func getInteractive(ctx context.Context, env Env, u string) error {
 			byKey[r.Rel()] = r
 		}
 	}
-	initial := missing(cache.Repos())
-	remember(initial)
 	pending := make([]string, len(srcs))
 	for i, s := range srcs {
 		pending[i] = s.Name
 	}
+	initial := missing(cache.Repos(pending))
+	remember(initial)
 
 	updates := make(chan selector.Update)
 	fetched := make(chan struct{})

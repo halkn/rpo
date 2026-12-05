@@ -220,6 +220,22 @@ func TestCreate(t *testing.T) {
 	}
 }
 
+// The clone exists whatever happened to the settings, so its path is still
+// what `cd "$(rpo create x)"` gets.
+func TestCreatePrintsThePathWhenSettingsFail(t *testing.T) {
+	r := newRun(t)
+	r.gh.On("GET user", 200, `{"login":"halkn"}`)
+	r.gh.On("POST user/repos", 201, `{"full_name":"halkn/x","clone_url":"https://github.com/halkn/x.git","private":false}`)
+	r.gh.On("GET repos/halkn/x/rulesets?includes_parents=false&per_page=100", 500, `{}`)
+	r.gh.On("PATCH repos/halkn/x", 200, `{}`)
+	r.gh.On("PUT repos/halkn/x/vulnerability-alerts", 204, ``)
+	r.gh.On("PUT repos/halkn/x/automated-security-fixes", 204, ``)
+	r.run("create", "x", "--public")
+	if r.code == 0 || r.stdout != r.root+"/github.com/halkn/x\n" || !strings.Contains(r.stderr, "did not all apply") {
+		t.Errorf("create: %d %q %q", r.code, r.stdout, r.stderr)
+	}
+}
+
 func TestCreateRefusesAnotherOwnerAndAnExistingDirectory(t *testing.T) {
 	r := newRun(t)
 	r.gh.On("GET user", 200, `{"login":"halkn"}`)
@@ -317,6 +333,9 @@ func TestArguments(t *testing.T) {
 		{[]string{"list", "--"}, "rpo list: unknown option: --"},
 		{[]string{"setup", "nwo-without-a-slash"}, "rpo setup: expected <owner>/<repo>"},
 		{[]string{"remote", "--source"}, "needs a value"},
+		{[]string{"remote", "--source="}, "unknown source"},
+		{[]string{"remote", "--source", ""}, "unknown source"},
+		{[]string{"get", "-u"}, "rpo get: -u needs a repository"},
 	}
 	for _, c := range cases {
 		r := newRun(t).run(c.args...)

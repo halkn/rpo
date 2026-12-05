@@ -48,6 +48,13 @@ func TestParse(t *testing.T) {
 		{"GitHub.com/halkn/Rpo", "github.com/halkn/Rpo", "https://GitHub.com/halkn/Rpo"},
 		{"https://org.visualstudio.com/Proj/_git/repo", "dev.azure.com/org/Proj/repo", "https://org.visualstudio.com/Proj/_git/repo"},
 		{"https://org.visualstudio.com/DefaultCollection/Proj/_git/repo", "dev.azure.com/org/Proj/repo", "https://org.visualstudio.com/DefaultCollection/Proj/_git/repo"},
+		// The short form names a repository that shares its project's name, and
+		// lands where `remote` lists that repository.
+		{"https://dev.azure.com/org/_git/repo", "dev.azure.com/org/repo/repo", "https://dev.azure.com/org/_git/repo"},
+		{"https://org@dev.azure.com/org/_git/repo", "dev.azure.com/org/repo/repo", "https://org@dev.azure.com/org/_git/repo"},
+		{"dev.azure.com/org/_git/repo", "dev.azure.com/org/repo/repo", "https://dev.azure.com/org/_git/repo"},
+		{"https://org.visualstudio.com/_git/repo", "dev.azure.com/org/repo/repo", "https://org.visualstudio.com/_git/repo"},
+		{"https://org.visualstudio.com/DefaultCollection/_git/repo", "dev.azure.com/org/repo/repo", "https://org.visualstudio.com/DefaultCollection/_git/repo"},
 	}
 	for _, c := range cases {
 		loc, err := Parse(c.spec)

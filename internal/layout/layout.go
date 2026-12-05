@@ -103,7 +103,7 @@ func Parse(spec string) (Location, error) {
 			clone = httpsURL(host, segs[1:])
 			// `remote` prints Azure repositories without the `_git` segment, and
 			// what it prints has to be something `get` takes back.
-			if strings.EqualFold(host, azureHost) && len(segs) == 4 {
+			if strings.EqualFold(host, azureHost) && len(segs) == 4 && segs[2] != "_git" {
 				clone = httpsURL(host, []string{segs[1], segs[2], "_git", segs[3]})
 			}
 		default:
@@ -131,9 +131,8 @@ func httpsURL(host string, segs []string) string {
 }
 
 // normalize turns a host and a path into the layout's form and refuses what
-// would land outside it. The checks follow ghq's localRepositoryRelPathFromURL
-// (v1.12.0): a host with a separator, and `.` or `..` in the path, would make
-// the clone directory something other than <root>/<host>/<path>.
+// would land outside it: a host with a separator, and `.` or `..` in the path,
+// would make the clone directory something other than <root>/<host>/<path>.
 //
 // The host is lowercased, since DNS names are case-insensitive and the same
 // repository must not land in two places. The path keeps its case: changing
@@ -150,12 +149,20 @@ func normalize(host, path string) (Location, error) {
 	// The pre-2018 Azure DevOps URLs, <org>.visualstudio.com/[DefaultCollection/]
 	// <project>/_git/<repo>, also land where the dev.azure.com URL does.
 	if org, ok := strings.CutSuffix(host, ".visualstudio.com"); ok && org != "" && !strings.Contains(org, ".") {
-		if len(segs) == 4 && strings.EqualFold(segs[0], "DefaultCollection") {
+		if len(segs) >= 3 && strings.EqualFold(segs[0], "DefaultCollection") {
 			segs = segs[1:]
 		}
-		if len(segs) == 3 && segs[1] == "_git" {
+		switch {
+		case len(segs) == 3 && segs[1] == "_git":
 			host, segs = azureHost, []string{org, segs[0], segs[2]}
+		case len(segs) == 2 && segs[0] == "_git":
+			host, segs = azureHost, []string{org, segs[1], segs[1]}
 		}
+	}
+	// <org>/_git/<repo> leaves out the project, which Azure DevOps allows when
+	// it has the repository's name; `remote` lists it with the project.
+	if host == azureHost && len(segs) == 3 && segs[1] == "_git" {
+		segs = []string{segs[0], segs[2], segs[2]}
 	}
 	// Azure DevOps spells the repository behind a `_git` segment, which is not
 	// part of the layout on disk.

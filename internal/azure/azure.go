@@ -34,8 +34,8 @@ func Available() bool {
 // off the git remote of the working directory, so a listing run inside one
 // Azure clone would silently switch to that clone's organization.
 func az(ctx context.Context, args ...string) ([]byte, error) {
-	args = append(args, "--detect", "false", "--output", "json")
-	cmd := exec.CommandContext(ctx, "az", args...)
+	what := "az " + strings.Join(args, " ")
+	cmd := exec.CommandContext(ctx, "az", append(args, "--detect", "false", "--output", "json")...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -43,7 +43,7 @@ func az(ctx context.Context, args ...string) ([]byte, error) {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return nil, fmt.Errorf("az %s: %s", strings.Join(args[:3], " "), msg)
+		return nil, fmt.Errorf("%s: %s", what, msg)
 	}
 	return stdout.Bytes(), nil
 }

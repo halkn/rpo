@@ -38,6 +38,17 @@ func TestListEveryProjectAndPage(t *testing.T) {
 	}
 }
 
+func TestListNamesTheFailingProject(t *testing.T) {
+	failing := strings.Replace(stub, `"repos list --project p2 --detect false --output json")`,
+		`"repos list --project p2 --detect false --output json") echo "ERROR: boom" >&2; exit 1 ;;
+  "never")`, 1)
+	testutil.Stub(t, map[string]string{"az": failing})
+	_, err := List(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "--project p2") || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestListNamesTheMissingExtension(t *testing.T) {
 	testutil.Stub(t, map[string]string{"az": `echo "ERROR: 'devops' is misspelled" >&2; exit 2`})
 	_, err := List(context.Background())
