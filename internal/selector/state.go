@@ -148,6 +148,7 @@ func (s *State) Matches() []Item {
 	return out
 }
 
+func (s *State) MatchCount() int            { return len(s.matches) }
 func (s *State) Cursor() int                { return s.cursor }
 func (s *State) Total() int                 { return len(s.items) }
 func (s *State) IsSelected(key string) bool { return s.selected[key] }

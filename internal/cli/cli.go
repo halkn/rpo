@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/halkn/rpo/internal/github"
@@ -61,7 +62,12 @@ type exitError struct {
 	err  error
 }
 
-func (e *exitError) Error() string { return e.err.Error() }
+func (e *exitError) Error() string {
+	if e.err == nil {
+		return fmt.Sprintf("exit status %d", e.code)
+	}
+	return e.err.Error()
+}
 
 // usageError prints the command's usage line after the message.
 type usageError struct {
@@ -86,7 +92,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 	}
 	var ee *exitError
 	if errors.As(err, &ee) {
-		if ee.err != nil && ee.err.Error() != "" {
+		if ee.err != nil {
 			fmt.Fprintln(env.Stderr, ee.err)
 		}
 		return ee.code
@@ -166,7 +172,7 @@ func cmdList(args []string, env Env) error {
 	}
 	for _, rel := range rels {
 		if p.has("full-path") {
-			fmt.Fprintln(env.Stdout, root+"/"+rel)
+			fmt.Fprintln(env.Stdout, filepath.Join(root, rel))
 		} else {
 			fmt.Fprintln(env.Stdout, rel)
 		}
@@ -177,7 +183,6 @@ func cmdList(args []string, env Env) error {
 // qualify turns a bare name into <login>/<name>. GitHub is asked only in that
 // case, so the forms that already name an owner resolve with no network.
 func qualify(ctx context.Context, env Env, spec string) (string, error) {
-	spec = strings.TrimRight(spec, "/")
 	if layout.IsQualified(spec) {
 		return spec, nil
 	}
@@ -321,7 +326,7 @@ func cmdCreate(ctx context.Context, args []string, env Env) error {
 	if err := client.Apply(ctx, r.FullName, r.Private); err != nil {
 		return fmt.Errorf("rpo create: %s was cloned to %s but its settings did not all apply: %w", r.FullName, dir, err)
 	}
-	if r.Private {
+	if r.Private && len(github.Skipped) > 0 {
 		fmt.Fprintf(env.Stderr, "rpo create: skipped on a private repository: %s (GitHub Free does not enforce them there)\n",
 			strings.Join(github.Skipped, ", "))
 	}
@@ -424,19 +429,15 @@ func cmdRemote(ctx context.Context, args []string, env Env) error {
 		return err
 	}
 	cachePath := remote.CachePath(env.Getenv, env.Home)
-	cache := remote.LoadCache(cachePath)
 	var repos []remote.Repo
-	var errs []error
+	var results []remote.Result
 	// Always fetched: a script calling this must not get a stale answer. The
 	// cache only serves the picker.
 	for r := range remote.FetchAll(ctx, srcs) {
 		repos = append(repos, r.Repos...)
-		errs = append(errs, r.Err)
-		cache.Record(r, now())
+		results = append(results, r)
 	}
-	if err := cache.Save(cachePath); err != nil {
-		fmt.Fprintf(env.Stderr, "rpo remote: could not write the cache: %v\n", err)
-	}
+	fetchErr := recordResults(env, "rpo remote", remote.LoadCache(cachePath), cachePath, results)
 	repos = remote.Visible(repos, p.has("all"))
 	if p.has("missing") {
 		repos = remote.Missing(repos, env.root())
@@ -444,6 +445,20 @@ func cmdRemote(ctx context.Context, args []string, env Env) error {
 	remote.Sort(repos)
 	for _, r := range repos {
 		fmt.Fprintln(env.Stdout, r.Rel())
+	}
+	return fetchErr
+}
+
+// recordResults updates the cache from the listings, warning rather than
+// failing when it cannot be written, and returns the listings' errors.
+func recordResults(env Env, cmd string, cache remote.Cache, path string, results []remote.Result) error {
+	var errs []error
+	for _, r := range results {
+		cache.Record(r, now())
+		errs = append(errs, r.Err)
+	}
+	if err := cache.Save(path); err != nil {
+		fmt.Fprintf(env.Stderr, "%s: could not write the cache: %v\n", cmd, err)
 	}
 	return errors.Join(errs...)
 }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/halkn/rpo/internal/remote"
@@ -65,14 +64,10 @@ func getInteractive(ctx context.Context, env Env, u string) error {
 	// replaces its part as it arrives.
 	fetchCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	var (
-		mu      sync.Mutex
-		byKey   = map[string]remote.Repo{}
-		results []remote.Result
-	)
+	// Written by the fetching goroutine and read only after fetched closes.
+	byKey := map[string]remote.Repo{}
+	var results []remote.Result
 	remember := func(repos []remote.Repo) {
-		mu.Lock()
-		defer mu.Unlock()
 		for _, r := range repos {
 			byKey[r.Rel()] = r
 		}
@@ -95,15 +90,10 @@ func getInteractive(ctx context.Context, env Env, u string) error {
 			if fetchCtx.Err() != nil {
 				continue
 			}
-			mu.Lock()
 			results = append(results, r)
-			mu.Unlock()
 			m := missing(r.Repos)
 			remember(m)
 			u := selector.Update{Source: r.Source, Items: items(m), Err: r.Err}
-			if r.Err != nil && r.Repos == nil {
-				u.Items = nil
-			}
 			select {
 			case updates <- u:
 			case <-fetchCtx.Done():
@@ -111,25 +101,15 @@ func getInteractive(ctx context.Context, env Env, u string) error {
 		}
 	}()
 
-	chosen, _, runErr := selector.Run(ctx, tty, tty, items(initial), pending, updates)
+	chosen, runErr := selector.Run(ctx, tty, tty, items(initial), pending, updates)
 	cancel()
 	<-fetched
 
-	var errs []error
-	for _, r := range results {
-		cache.Record(r, now())
-		if r.Err != nil {
-			errs = append(errs, r.Err)
-		}
-	}
-	if err := cache.Save(cachePath); err != nil {
-		fmt.Fprintf(env.Stderr, "rpo get: could not write the cache: %v\n", err)
-	}
-	for _, e := range errs {
-		fmt.Fprintln(env.Stderr, e)
+	if err := recordResults(env, "rpo get", cache, cachePath, results); err != nil {
+		fmt.Fprintln(env.Stderr, err)
 	}
 	if errors.Is(runErr, selector.ErrCanceled) {
-		return &exitError{code: exitCanceled, err: errors.New("")}
+		return &exitError{code: exitCanceled}
 	}
 	if runErr != nil {
 		return runErr
@@ -137,9 +117,7 @@ func getInteractive(ctx context.Context, env Env, u string) error {
 
 	var failed []error
 	for _, key := range chosen {
-		mu.Lock()
 		r, ok := byKey[key]
-		mu.Unlock()
 		if !ok {
 			continue
 		}

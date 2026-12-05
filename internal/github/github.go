@@ -13,11 +13,13 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+
+	"github.com/halkn/rpo/internal/layout"
 )
 
 // Host is the only GitHub host rpo talks to. Fixed rather than read from gh's
 // GH_HOST, because the layout and the ruleset are written for github.com.
-const Host = "github.com"
+const Host = layout.GitHubHost
 
 type Client struct {
 	rest *api.RESTClient
