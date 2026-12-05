@@ -1,0 +1,42 @@
+// rpo keeps local clones under $REPO_ROOT in a <host>/<path> layout and
+// applies the GitHub-side settings they are meant to carry.
+package main
+
+import (
+	"context"
+	"os"
+	"os/signal"
+
+	"golang.org/x/term"
+
+	"github.com/halkn/rpo/internal/azure"
+	"github.com/halkn/rpo/internal/cli"
+	"github.com/halkn/rpo/internal/github"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	home, _ := os.UserHomeDir()
+	code := cli.Run(ctx, os.Args[1:], cli.Env{
+		Stdin:          os.Stdin,
+		Stdout:         os.Stdout,
+		Stderr:         os.Stderr,
+		Getenv:         os.Getenv,
+		Home:           home,
+		GitHub:         func() (*github.Client, error) { return github.New(nil) },
+		AzureAvailable: azure.Available,
+		Terminal:       terminal,
+	})
+	stop()
+	os.Exit(code)
+}
+
+// terminal is the picker's screen. stdin and stderr have to be a terminal,
+// which leaves stdout free to be captured by $(...); the picker itself draws
+// on /dev/tty.
+func terminal() (*os.File, error) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stderr.Fd())) {
+		return nil, nil
+	}
+	return os.OpenFile("/dev/tty", os.O_RDWR, 0)
+}
