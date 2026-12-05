@@ -183,35 +183,39 @@ func normalize(host, path string) (Location, error) {
 	return Location{Host: host, Path: strings.Join(segs, "/")}, nil
 }
 
-// Find returns the directory loc is cloned in under root. Where its own
-// directory has no clone, a directory differing only in case counts: GitHub
-// and Azure DevOps names are case-insensitive, and macOS file systems are
-// too, so without this `get Halkn/Rpo` would clone a second copy on Linux
-// only, and `remote --missing` would answer differently per OS.
+// Find returns the directory loc is cloned in under root, spelled as it is on
+// disk. A directory differing only in case counts: GitHub and Azure DevOps
+// names are case-insensitive, and macOS file systems are too, so without this
+// `get Halkn/Rpo` would clone a second copy on Linux only, and `remote
+// --missing` would answer differently per OS. Each level is read rather than
+// stat'ed, since on macOS a stat of the spec's own spelling succeeds and would
+// hand that spelling back.
 func (l Location) Find(root string) (string, bool) {
-	if dir := l.Dir(root); IsCloned(dir) {
-		return dir, true
-	}
 	dir := root
 	for _, seg := range append([]string{l.Host}, strings.Split(l.Path, "/")...) {
-		if fi, err := os.Stat(filepath.Join(dir, seg)); err == nil && fi.IsDir() {
-			dir = filepath.Join(dir, seg)
-			continue
-		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return "", false
 		}
-		found := false
+		exact, fold := false, ""
 		for _, e := range entries {
-			if e.IsDir() && strings.EqualFold(e.Name(), seg) {
-				dir, found = filepath.Join(dir, e.Name()), true
-				break
+			switch {
+			case e.Name() == seg:
+				exact = true
+			case fold == "" && e.IsDir() && strings.EqualFold(e.Name(), seg):
+				fold = e.Name()
 			}
 		}
-		if !found {
+		if exact {
+			if fi, err := os.Stat(filepath.Join(dir, seg)); err == nil && fi.IsDir() {
+				dir = filepath.Join(dir, seg)
+				continue
+			}
+		}
+		if fold == "" {
 			return "", false
 		}
+		dir = filepath.Join(dir, fold)
 	}
 	return dir, IsCloned(dir)
 }
