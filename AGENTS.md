@@ -6,7 +6,7 @@ Go 製の CLI。使い方は `README.md`、設計の基準は `docs/design.md` �
 
 ```sh
 go test ./...
-golangci-lint run ./...   # 版は .golangci-lint-version と揃える
+golangci-lint run ./...   # 手元は新しい版でよい。CI の版は .golangci-lint-version
 ```
 
 ## Conventions
