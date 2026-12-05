@@ -1,0 +1,138 @@
+package layout
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+func TestRoot(t *testing.T) {
+	cases := []struct{ env, want string }{
+		{"/tmp/repos", "/tmp/repos"},
+		// A trailing slash must not double up where callers append to it.
+		{"/tmp/repos/", "/tmp/repos"},
+		{"~/repos", "/home/u/repos"},
+		{"", "/home/u/repos"},
+		{"/", "/"},
+	}
+	for _, c := range cases {
+		got := Root(func(string) string { return c.env }, "/home/u")
+		if got != c.want {
+			t.Errorf("Root(%q) = %q, want %q", c.env, got, c.want)
+		}
+	}
+}
+
+func TestParse(t *testing.T) {
+	cases := []struct {
+		spec, rel, clone string
+	}{
+		{"halkn/dotfiles", "github.com/halkn/dotfiles", "https://github.com/halkn/dotfiles"},
+		{"halkn/dotfiles/", "github.com/halkn/dotfiles", "https://github.com/halkn/dotfiles"},
+		{"github.com/halkn/dotfiles", "github.com/halkn/dotfiles", "https://github.com/halkn/dotfiles"},
+		{"git@github.com:halkn/dotfiles.git", "github.com/halkn/dotfiles", "git@github.com:halkn/dotfiles.git"},
+		{"https://github.com/halkn/dotfiles", "github.com/halkn/dotfiles", "https://github.com/halkn/dotfiles"},
+		{"https://github.com/halkn/dotfiles/", "github.com/halkn/dotfiles", "https://github.com/halkn/dotfiles"},
+		{"https://github.com/halkn/dotfiles.git", "github.com/halkn/dotfiles", "https://github.com/halkn/dotfiles.git"},
+		{"ssh://git@github.com:22/halkn/dotfiles.git", "github.com/halkn/dotfiles", "ssh://git@github.com:22/halkn/dotfiles.git"},
+		{"https://dev.azure.com/org/project/_git/repo", "dev.azure.com/org/project/repo", "https://dev.azure.com/org/project/_git/repo"},
+		{"https://org@dev.azure.com/org/project/_git/repo", "dev.azure.com/org/project/repo", "https://org@dev.azure.com/org/project/_git/repo"},
+		{"dev.azure.com/org/project/_git/repo", "dev.azure.com/org/project/repo", "https://dev.azure.com/org/project/_git/repo"},
+		// What `remote` prints for an Azure repository has to be something `get` takes back.
+		{"dev.azure.com/org/project/repo", "dev.azure.com/org/project/repo", "https://dev.azure.com/org/project/_git/repo"},
+		{"git@ssh.dev.azure.com:v3/org/project/repo", "dev.azure.com/org/project/repo", "git@ssh.dev.azure.com:v3/org/project/repo"},
+		{"https://dev.azure.com/org/My%20Project/_git/repo", "dev.azure.com/org/My Project/repo", "https://dev.azure.com/org/My%20Project/_git/repo"},
+	}
+	for _, c := range cases {
+		loc, err := Parse(c.spec)
+		if err != nil {
+			t.Errorf("Parse(%q): %v", c.spec, err)
+			continue
+		}
+		if loc.Rel() != c.rel || loc.CloneURL != c.clone {
+			t.Errorf("Parse(%q) = %q %q, want %q %q", c.spec, loc.Rel(), loc.CloneURL, c.rel, c.clone)
+		}
+	}
+}
+
+// A spec must never name a directory outside <root>/<host>/<path>.
+func TestParseRefusesUnsafe(t *testing.T) {
+	for _, spec := range []string{
+		"halkn/..",
+		"../etc",
+		"https://github.com/halkn/../../etc",
+		"https://github.com/halkn/./x",
+		"git@github.com:../x",
+		"git@github.com:halkn",
+		"a/b/c", // three segments with no host to read
+		"./x:y", // a local path, not an scp-like remote
+		"https://github.com/halkn",
+		`github.com/halkn\..\x/y`,
+	} {
+		if loc, err := Parse(spec); err == nil {
+			t.Errorf("Parse(%q) = %q, want an error", spec, loc.Rel())
+		}
+	}
+}
+
+func TestDir(t *testing.T) {
+	loc, _ := Parse("dev.azure.com/org/project/repo")
+	if got := loc.Dir("/r"); got != "/r/dev.azure.com/org/project/repo" {
+		t.Errorf("Dir = %q", got)
+	}
+}
+
+func TestIsQualified(t *testing.T) {
+	for spec, want := range map[string]bool{
+		"name": false, "name/": false, "o/r": true, "git@h:o/r": true,
+	} {
+		if IsQualified(spec) != want {
+			t.Errorf("IsQualified(%q) != %v", spec, want)
+		}
+	}
+}
+
+func TestList(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{
+		"github.com/halkn/dotfiles/.git",
+		"github.com/halkn/git-fz/.git",
+		"dev.azure.com/org/project/repo/.git",
+		"github.com/halkn/not-a-clone",
+		"github.com/.hidden/x/.git",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A worktree or submodule carries .git as a file.
+	if err := os.MkdirAll(filepath.Join(root, "github.com/halkn/wt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "github.com/halkn/wt/.git"), []byte("gitdir: x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		query string
+		want  []string
+	}{
+		{"", []string{"dev.azure.com/org/project/repo", "github.com/halkn/dotfiles", "github.com/halkn/git-fz", "github.com/halkn/wt"}},
+		{"dotfiles", []string{"github.com/halkn/dotfiles"}},
+		{"nothing-here", nil},
+	}
+	for _, c := range cases {
+		got, err := List(root, c.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("List(%q) = %q, want %q", c.query, got, c.want)
+		}
+	}
+
+	if got, err := List(filepath.Join(root, "nowhere"), ""); err != nil || got != nil {
+		t.Errorf("List(missing root) = %q, %v", got, err)
+	}
+}
