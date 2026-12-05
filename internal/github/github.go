@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
@@ -127,4 +129,18 @@ func (c *Client) CreateRepo(ctx context.Context, name string, private bool) (Rep
 	body := map[string]any{"name": name, "private": private, "auto_init": true}
 	err := c.do(ctx, http.MethodPost, "user/repos", body, &r)
 	return r, err
+}
+
+var nameRE = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// ValidName is a repository or owner name as GitHub keeps it. It also keeps
+// `.` and `..` out of the API paths the writes in setup are sent to.
+func ValidName(name string) bool {
+	return nameRE.MatchString(name) && name != "." && name != ".."
+}
+
+// ValidNWO is <owner>/<repo>, each part a ValidName.
+func ValidNWO(nwo string) bool {
+	owner, repo, ok := strings.Cut(nwo, "/")
+	return ok && ValidName(owner) && ValidName(repo)
 }

@@ -43,6 +43,11 @@ func TestParse(t *testing.T) {
 		{"dev.azure.com/org/project/repo", "dev.azure.com/org/project/repo", "https://dev.azure.com/org/project/_git/repo"},
 		{"git@ssh.dev.azure.com:v3/org/project/repo", "dev.azure.com/org/project/repo", "git@ssh.dev.azure.com:v3/org/project/repo"},
 		{"https://dev.azure.com/org/My%20Project/_git/repo", "dev.azure.com/org/My Project/repo", "https://dev.azure.com/org/My%20Project/_git/repo"},
+		// The <host>/<path> form is the unescaped one `remote` prints.
+		{"dev.azure.com/org/My Project/repo", "dev.azure.com/org/My Project/repo", "https://dev.azure.com/org/My%20Project/_git/repo"},
+		{"GitHub.com/halkn/Rpo", "github.com/halkn/Rpo", "https://GitHub.com/halkn/Rpo"},
+		{"https://org.visualstudio.com/Proj/_git/repo", "dev.azure.com/org/Proj/repo", "https://org.visualstudio.com/Proj/_git/repo"},
+		{"https://org.visualstudio.com/DefaultCollection/Proj/_git/repo", "dev.azure.com/org/Proj/repo", "https://org.visualstudio.com/DefaultCollection/Proj/_git/repo"},
 	}
 	for _, c := range cases {
 		loc, err := Parse(c.spec)
@@ -69,6 +74,8 @@ func TestParseRefusesUnsafe(t *testing.T) {
 		"./x:y", // a local path, not an scp-like remote
 		"https://github.com/halkn",
 		`github.com/halkn\..\x/y`,
+		"ext::sh -c touch% /tmp/x",
+		"file:///etc/x/y",
 	} {
 		if loc, err := Parse(spec); err == nil {
 			t.Errorf("Parse(%q) = %q, want an error", spec, loc.Rel())

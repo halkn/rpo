@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/signal"
 
@@ -15,8 +16,14 @@ import (
 )
 
 func main() {
+	// Without a home, the root and the cache would fall back to paths relative
+	// to wherever rpo was started.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "rpo: %v\n", err)
+		os.Exit(1)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	home, _ := os.UserHomeDir()
 	code := cli.Run(ctx, os.Args[1:], cli.Env{
 		Stdin:          os.Stdin,
 		Stdout:         os.Stdout,

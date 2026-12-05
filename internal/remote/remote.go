@@ -124,11 +124,11 @@ func Visible(repos []Repo, all bool) []Repo {
 
 // Missing keeps the repositories with no clone under root. Decided on the file
 // system each time and never cached, and by the directory the repository would
-// land in rather than by comparing names.
+// land in (layout.Location.Find) rather than by comparing the two listings.
 func Missing(repos []Repo, root string) []Repo {
 	var out []Repo
 	for _, r := range repos {
-		if !layout.IsCloned(r.Location().Dir(root)) {
+		if _, ok := r.Location().Find(root); !ok {
 			out = append(out, r)
 		}
 	}

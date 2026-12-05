@@ -218,8 +218,7 @@ func git(env Env, args ...string) error {
 
 // clone clones loc unless it is already there and returns its directory.
 func clone(env Env, loc layout.Location, update bool) (string, error) {
-	dir := loc.Dir(env.root())
-	if layout.IsCloned(dir) {
+	if dir, ok := loc.Find(env.root()); ok {
 		// -u is "update on the way past", not "fail to arrive": --ff-only
 		// refuses a branch with no upstream, a diverged one and a dirty tree,
 		// and none of those is a reason to withhold the path asked for.
@@ -230,7 +229,9 @@ func clone(env Env, loc layout.Location, update bool) (string, error) {
 		}
 		return dir, nil
 	}
-	if err := git(env, "clone", loc.CloneURL, dir); err != nil {
+	dir := loc.Dir(env.root())
+	// `--` so that no URL is ever read as an option of git clone.
+	if err := git(env, "clone", "--", loc.CloneURL, dir); err != nil {
 		return "", err
 	}
 	return dir, nil
@@ -293,17 +294,24 @@ func cmdCreate(ctx context.Context, args []string, env Env) error {
 	}
 	// POST /user/repos creates under the caller's account only.
 	if owner, repo, found := strings.Cut(strings.TrimRight(name, "/"), "/"); found {
-		if !strings.EqualFold(owner, me) || strings.Contains(repo, "/") {
+		if !strings.EqualFold(owner, me) {
 			return fmt.Errorf("rpo create: only repositories of your own account (%s) can be created", me)
 		}
 		name = repo
+	}
+	// GitHub rewrites other characters (a space becomes -), which would make
+	// the directory checked below differ from the one cloned into.
+	if !github.ValidName(name) {
+		return fmt.Errorf("rpo create: %q is not a repository name GitHub keeps as given (letters, digits, '.', '-', '_')", name)
 	}
 	loc, err := layout.Parse(me + "/" + name)
 	if err != nil {
 		return fmt.Errorf("rpo create: %w", err)
 	}
-	dir := loc.Dir(env.root())
-	if _, err := os.Stat(dir); err == nil {
+	if dir, ok := loc.Find(env.root()); ok || exists(loc.Dir(env.root())) {
+		if !ok {
+			dir = loc.Dir(env.root())
+		}
 		return fmt.Errorf("rpo create: %s already exists", dir)
 	}
 
@@ -318,7 +326,12 @@ func cmdCreate(ctx context.Context, args []string, env Env) error {
 	if err != nil {
 		return fmt.Errorf("rpo create: %s was created, but its clone URL is unreadable: %w", r.FullName, err)
 	}
-	dir, err = clone(env, loc, false)
+	// Checked again on the name GitHub returned: clone would otherwise hand
+	// back a clone that was already there as if it were the new one.
+	if exists(loc.Dir(env.root())) {
+		return fmt.Errorf("rpo create: %s was created, but %s already exists; not cloned", r.FullName, loc.Dir(env.root()))
+	}
+	dir, err := clone(env, loc, false)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "rpo create: %s exists on GitHub but could not be cloned\n", r.FullName)
 		return err
@@ -349,8 +362,7 @@ func cmdSetup(ctx context.Context, args []string, env Env) error {
 	}
 	// Checked before GitHub is reached for, so a typo is reported as one.
 	if given {
-		owner, repo, found := strings.Cut(nwo, "/")
-		if !found || owner == "" || repo == "" || strings.Contains(repo, "/") {
+		if !github.ValidNWO(nwo) {
 			return fmt.Errorf("rpo setup: expected <owner>/<repo>, got '%s'", nwo)
 		}
 	} else {
@@ -364,7 +376,7 @@ func cmdSetup(ctx context.Context, args []string, env Env) error {
 			return errors.New("rpo setup: no origin remote here; name the repository")
 		}
 		loc, err := layout.Parse(strings.TrimSpace(out.String()))
-		if err != nil || loc.Host != github.Host {
+		if err != nil || loc.Host != github.Host || !github.ValidNWO(loc.Path) {
 			return fmt.Errorf("rpo setup: origin is not a GitHub repository: %s", strings.TrimSpace(out.String()))
 		}
 		nwo = loc.Path
@@ -461,4 +473,9 @@ func recordResults(env Env, cmd string, cache remote.Cache, path string, results
 		fmt.Fprintf(env.Stderr, "%s: could not write the cache: %v\n", cmd, err)
 	}
 	return errors.Join(errs...)
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

@@ -62,8 +62,10 @@ func IsQualified(spec string) bool {
 }
 
 // Parse reads a qualified spec: <owner>/<repo>, <host>/<path>, a URL, or the
-// scp-like form git accepts. A spec git can already read is cloned from as
-// given, so an ssh remote stays ssh rather than being rewritten to https.
+// scp-like form git accepts. A URL or scp-like spec is cloned from as given,
+// so an ssh remote stays ssh rather than being rewritten to https. The
+// <host>/<path> form is read unescaped, the way `remote` prints it, and is
+// escaped when the clone URL is built from it.
 func Parse(spec string) (Location, error) {
 	// A trailing slash would otherwise make <owner>/<repo>/ look like the
 	// three-segment form and drop the host.
@@ -75,10 +77,15 @@ func Parse(spec string) (Location, error) {
 		if err != nil {
 			return Location{}, fmt.Errorf("cannot read %q as a URL: %w", spec, err)
 		}
+		if !allowedSchemes[u.Scheme] {
+			return Location{}, fmt.Errorf("%q: unsupported scheme %q", spec, u.Scheme)
+		}
 		host, path, clone = u.Hostname(), u.Path, s
 	case strings.Contains(s, ":"):
 		before, after, _ := strings.Cut(s, ":")
-		if strings.Contains(before, "/") {
+		// `::` is git's remote-helper syntax (ext::<command>), which runs a
+		// command rather than naming a host.
+		if strings.Contains(before, "/") || strings.HasPrefix(after, ":") {
 			return Location{}, fmt.Errorf("cannot tell the host of %q", spec)
 		}
 		if i := strings.LastIndex(before, "@"); i >= 0 {
@@ -89,14 +96,15 @@ func Parse(spec string) (Location, error) {
 		segs := strings.Split(s, "/")
 		switch {
 		case len(segs) == 2:
-			host, path, clone = GitHubHost, s, "https://"+GitHubHost+"/"+s
+			host, path = GitHubHost, s
+			clone = httpsURL(GitHubHost, segs)
 		case len(segs) > 2 && strings.Contains(segs[0], "."):
 			host, path = segs[0], strings.Join(segs[1:], "/")
-			clone = "https://" + s
+			clone = httpsURL(host, segs[1:])
 			// `remote` prints Azure repositories without the `_git` segment, and
 			// what it prints has to be something `get` takes back.
-			if host == azureHost && len(segs) == 4 {
-				clone = fmt.Sprintf("https://%s/%s/%s/_git/%s", azureHost, segs[1], segs[2], segs[3])
+			if strings.EqualFold(host, azureHost) && len(segs) == 4 {
+				clone = httpsURL(host, []string{segs[1], segs[2], "_git", segs[3]})
 			}
 		default:
 			return Location{}, fmt.Errorf("cannot tell the host of %q", spec)
@@ -110,17 +118,44 @@ func Parse(spec string) (Location, error) {
 	return loc, nil
 }
 
+// allowedSchemes are the transports a hosting service hands out. Anything else
+// (file, ext, a remote helper) is not a repository this layout can name.
+var allowedSchemes = map[string]bool{"https": true, "http": true, "ssh": true, "git": true}
+
+func httpsURL(host string, segs []string) string {
+	escaped := make([]string, len(segs))
+	for i, seg := range segs {
+		escaped[i] = url.PathEscape(seg)
+	}
+	return "https://" + host + "/" + strings.Join(escaped, "/")
+}
+
 // normalize turns a host and a path into the layout's form and refuses what
 // would land outside it. The checks follow ghq's localRepositoryRelPathFromURL
 // (v1.12.0): a host with a separator, and `.` or `..` in the path, would make
 // the clone directory something other than <root>/<host>/<path>.
+//
+// The host is lowercased, since DNS names are case-insensitive and the same
+// repository must not land in two places. The path keeps its case: changing
+// it would move existing clones, and Find matches it case-insensitively.
 func normalize(host, path string) (Location, error) {
+	host = strings.ToLower(host)
 	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
 	segs := strings.Split(path, "/")
 	// Azure DevOps ssh remotes are ssh.dev.azure.com:v3/<org>/<project>/<repo>;
 	// they land where the https remote of the same repository does.
 	if host == azureSSH && len(segs) == 4 && segs[0] == "v3" {
 		host, segs = azureHost, segs[1:]
+	}
+	// The pre-2018 Azure DevOps URLs, <org>.visualstudio.com/[DefaultCollection/]
+	// <project>/_git/<repo>, also land where the dev.azure.com URL does.
+	if org, ok := strings.CutSuffix(host, ".visualstudio.com"); ok && org != "" && !strings.Contains(org, ".") {
+		if len(segs) == 4 && strings.EqualFold(segs[0], "DefaultCollection") {
+			segs = segs[1:]
+		}
+		if len(segs) == 3 && segs[1] == "_git" {
+			host, segs = azureHost, []string{org, segs[0], segs[2]}
+		}
 	}
 	// Azure DevOps spells the repository behind a `_git` segment, which is not
 	// part of the layout on disk.
@@ -139,6 +174,39 @@ func normalize(host, path string) (Location, error) {
 		}
 	}
 	return Location{Host: host, Path: strings.Join(segs, "/")}, nil
+}
+
+// Find returns the directory loc is cloned in under root. Where its own
+// directory has no clone, a directory differing only in case counts: GitHub
+// and Azure DevOps names are case-insensitive, and macOS file systems are
+// too, so without this `get Halkn/Rpo` would clone a second copy on Linux
+// only, and `remote --missing` would answer differently per OS.
+func (l Location) Find(root string) (string, bool) {
+	if dir := l.Dir(root); IsCloned(dir) {
+		return dir, true
+	}
+	dir := root
+	for _, seg := range append([]string{l.Host}, strings.Split(l.Path, "/")...) {
+		if fi, err := os.Stat(filepath.Join(dir, seg)); err == nil && fi.IsDir() {
+			dir = filepath.Join(dir, seg)
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return "", false
+		}
+		found := false
+		for _, e := range entries {
+			if e.IsDir() && strings.EqualFold(e.Name(), seg) {
+				dir, found = filepath.Join(dir, e.Name()), true
+				break
+			}
+		}
+		if !found {
+			return "", false
+		}
+	}
+	return dir, IsCloned(dir)
 }
 
 // IsCloned is the test both `list` and `get` use: the .git is what says a clone

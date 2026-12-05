@@ -14,6 +14,10 @@ rpo の振る舞いを変えるときに守る基準と、採らなかった選�
 - `<root>/<host>/<path>`。Azure DevOps の `_git` は置き場所に含めない。ssh の `ssh.dev.azure.com:v3/...` は https と同じ場所に置く
 - clone があるかは `<dir>/.git` の有無で決める。中断した clone はディレクトリだけが残るので、ディレクトリの有無では判定しない
 - spec から作る置き場所が root の外に出ないよう、host の区切り文字と、パスの空の要素・`.`・`..` を拒否する
+- clone URL の scheme は https・http・ssh・git に限り、git の remote helper（`ext::` など `::` を含む形）は拒否する。`git clone` には `--` を付ける
+- host は小文字にそろえる。owner 以下は大文字小文字を保ち、既存の clone は大文字小文字だけが違うディレクトリでも同じリポジトリとみなす（`Location.Find`）。owner 以下まで小文字にすると既存の clone の置き場所が変わるため。macOS と Linux で `get` と `remote --missing` の答えをそろえるために、こうしている
+- `<host>/<path>` の形の spec はエスケープしていない名前として読み、clone URL を作るときに各要素をエスケープする（`remote` の出力をそのまま `get` に渡せるように）
+- Azure DevOps の旧 URL（`<org>.visualstudio.com/[DefaultCollection/]<project>/_git/<repo>`）は `dev.azure.com/<org>/<project>/<repo>` に置く
 - `remote` が出す `dev.azure.com/<org>/<project>/<repo>` は、`get` がそのまま受け取れる形にする（`_git` を補って clone URL にする）
 
 ## リモートの一覧
@@ -34,6 +38,8 @@ rpo の振る舞いを変えるときに守る基準と、採らなかった選�
 - private のリポジトリでは ruleset と secret scanning を送らず、報告にそう書いて終了コード 0 を返す。GitHub Free では private に効かないため。判定はリポジトリの `private` で行い、プラン名は読まない。有料プランにしたら、`github.Skipped` から ruleset を外す
 - 設定はまとまりごとに別のリクエストで送り、1 つが拒否されても残りを送る
 - `create` の後に clone や設定が失敗しても、作ったリポジトリは消さない
+- `create` の名前は GitHub がそのまま使う文字（英数字・`.`・`-`・`_`）に限る。GitHub は他の文字を書き換えるので、事前に確かめた置き場所と実際の置き場所がずれるため。GitHub が返した名前でも置き場所を確かめ直す
+- API の path に入る owner と repo（`setup` の引数と origin から読んだもの）は同じ文字に限り、`.`・`..` を拒否する
 - `setup` の対象は `origin` から決める。gh の「現在のリポジトリ」は fork の clone では upstream を指し、bypass の無い ruleset が upstream に入るため
 - token を使う書込は gh コマンドを通らないので、gh のコマンド文字列で書いた Claude Code の permission と hook に掛からない。使う側で `rpo setup` と `rpo create` を確認の対象にする
 

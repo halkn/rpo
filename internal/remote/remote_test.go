@@ -30,6 +30,8 @@ func TestMissingIsDecidedByTheCloneDirectory(t *testing.T) {
 	var repos []Repo
 	for _, u := range []string{
 		"https://github.com/halkn/have.git",
+		// The same repository in another case is not missing.
+		"https://github.com/Halkn/HAVE.git",
 		"https://github.com/halkn/half.git",
 		"https://github.com/halkn/new.git",
 		"https://org@dev.azure.com/org/p/_git/r",

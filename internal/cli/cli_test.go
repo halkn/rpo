@@ -17,7 +17,7 @@ import (
 // gitStub stands in for git: a clone creates <dest>/.git, and pull writes to
 // stdout the way the real one does, where only the path may appear.
 const gitStub = `case "$1" in
-  clone) mkdir -p "$3/.git" ;;
+  clone) mkdir -p "$4/.git" ;;
   -C) echo "Already up to date." ;;
   remote) echo "$ORIGIN" ;;
 esac`
@@ -103,9 +103,9 @@ func TestList(t *testing.T) {
 
 func TestGetClonesWhereTheSpecSays(t *testing.T) {
 	cases := map[string]string{
-		"halkn/dotfiles":                              "git clone https://github.com/halkn/dotfiles <root>/github.com/halkn/dotfiles",
-		"git@github.com:halkn/dotfiles.git":           "git clone git@github.com:halkn/dotfiles.git <root>/github.com/halkn/dotfiles",
-		"https://dev.azure.com/org/project/_git/repo": "git clone https://dev.azure.com/org/project/_git/repo <root>/dev.azure.com/org/project/repo",
+		"halkn/dotfiles":                              "git clone -- https://github.com/halkn/dotfiles <root>/github.com/halkn/dotfiles",
+		"git@github.com:halkn/dotfiles.git":           "git clone -- git@github.com:halkn/dotfiles.git <root>/github.com/halkn/dotfiles",
+		"https://dev.azure.com/org/project/_git/repo": "git clone -- https://dev.azure.com/org/project/_git/repo <root>/dev.azure.com/org/project/repo",
 	}
 	for spec, want := range cases {
 		r := newRun(t).run("get", spec)
@@ -125,7 +125,7 @@ func TestGetBareNameAsksGitHubForTheLogin(t *testing.T) {
 	r := newRun(t)
 	r.gh.On("GET user", 200, `{"login":"halkn"}`)
 	r.run("get", "a-name")
-	want := []string{"git clone https://github.com/halkn/a-name <root>/github.com/halkn/a-name"}
+	want := []string{"git clone -- https://github.com/halkn/a-name <root>/github.com/halkn/a-name"}
 	if got := r.calls(); r.code != 0 || !slices.Equal(got, want) {
 		t.Errorf("calls = %q (%d %s)", got, r.code, r.stderr)
 	}
@@ -333,5 +333,63 @@ func TestArguments(t *testing.T) {
 		if r.code != 0 || !strings.HasPrefix(r.stdout, "usage: rpo ") {
 			t.Errorf("%q: %d %q", args, r.code, r.stdout)
 		}
+	}
+}
+
+// What `remote` prints for an Azure repository whose names need escaping has
+// to clone from a valid URL and land where the listing said.
+func TestRemoteOutputRoundTripsThroughGet(t *testing.T) {
+	r := newRun(t).run("get", "dev.azure.com/org/My Proj/レポ")
+	want := []string{"git clone -- https://dev.azure.com/org/My%20Proj/_git/%E3%83%AC%E3%83%9D <root>/dev.azure.com/org/My Proj/レポ"}
+	if got := r.calls(); r.code != 0 || !slices.Equal(got, want) {
+		t.Errorf("calls = %q (%d %s)", got, r.code, r.stderr)
+	}
+}
+
+// A clone whose directory differs only in case is the same repository.
+func TestGetFindsACloneDifferingInCase(t *testing.T) {
+	r := newRun(t)
+	r.mkdir("github.com/halkn/rpo/.git")
+	r.run("get", "Halkn/Rpo")
+	if r.stdout != r.root+"/github.com/halkn/rpo\n" || len(r.calls()) != 0 {
+		t.Errorf("get: %q %q", r.stdout, r.calls())
+	}
+}
+
+func TestGetRefusesRemoteHelpers(t *testing.T) {
+	for _, spec := range []string{"ext::sh -c touch% /tmp/pwned", "file:///etc/x/y", "fd::17/x"} {
+		r := newRun(t).run("get", spec)
+		if r.code == 0 || len(r.calls()) != 0 {
+			t.Errorf("get %q: code %d, calls %q", spec, r.code, r.calls())
+		}
+	}
+}
+
+func TestSetupRefusesUnsafeNames(t *testing.T) {
+	for _, nwo := range []string{"../user", "halkn/..", "halkn/x y", "halkn/x?y"} {
+		r := newRun(t).run("setup", nwo)
+		if r.code == 0 || len(r.gh.Calls()) != 0 {
+			t.Errorf("setup %q: code %d, calls %q", nwo, r.code, r.gh.Calls())
+		}
+	}
+}
+
+func TestCreateRefusesANameGitHubWouldRewrite(t *testing.T) {
+	r := newRun(t)
+	r.gh.On("GET user", 200, `{"login":"halkn"}`)
+	r.run("create", "my repo")
+	if r.code == 0 || slices.ContainsFunc(r.gh.Calls(), func(c string) bool { return strings.HasPrefix(c, "POST") }) {
+		t.Errorf("create: %d %q", r.code, r.gh.Calls())
+	}
+}
+
+func TestCreateDoesNotReuseAnExistingDirectoryUnderTheReturnedName(t *testing.T) {
+	r := newRun(t)
+	r.gh.On("GET user", 200, `{"login":"halkn"}`)
+	r.gh.On("POST user/repos", 201, `{"full_name":"halkn/other","clone_url":"https://github.com/halkn/other.git","private":true}`)
+	r.mkdir("github.com/halkn/other/.git")
+	r.run("create", "x")
+	if r.code == 0 || r.stdout != "" || !strings.Contains(r.stderr, "not cloned") {
+		t.Errorf("create: %d %q %q", r.code, r.stdout, r.stderr)
 	}
 }
