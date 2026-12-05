@@ -16,7 +16,8 @@ import (
 )
 
 const (
-	githubHost = "github.com"
+	// GitHubHost is where an <owner>/<repo> spec resolves.
+	GitHubHost = "github.com"
 	azureHost  = "dev.azure.com"
 	azureSSH   = "ssh.dev.azure.com"
 )
@@ -88,7 +89,7 @@ func Parse(spec string) (Location, error) {
 		segs := strings.Split(s, "/")
 		switch {
 		case len(segs) == 2:
-			host, path, clone = githubHost, s, "https://"+githubHost+"/"+s
+			host, path, clone = GitHubHost, s, "https://"+GitHubHost+"/"+s
 		case len(segs) > 2 && strings.Contains(segs[0], "."):
 			host, path = segs[0], strings.Join(segs[1:], "/")
 			clone = "https://" + s
@@ -171,9 +172,13 @@ func List(root, query string) ([]string, error) {
 			if rel != "" {
 				child = rel + "/" + e.Name()
 			}
-			if depth+1 >= 3 && IsCloned(filepath.Join(root, child)) &&
-				strings.Contains(child, query) {
-				rels = append(rels, child)
+			if depth+1 >= 3 && IsCloned(filepath.Join(root, child)) {
+				// A clone's own subdirectories are its contents, not more
+				// clones.
+				if strings.Contains(child, query) {
+					rels = append(rels, child)
+				}
+				continue
 			}
 			if depth+1 < 4 {
 				if err := walk(child, depth+1); err != nil {
