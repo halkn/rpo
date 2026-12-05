@@ -101,6 +101,8 @@ func TestList(t *testing.T) {
 		"dev.azure.com/org/project/repo/.git",
 		"github.com/halkn/not-a-clone",
 		"github.com/.hidden/x/.git",
+		// A submodule inside a clone is part of that clone.
+		"github.com/halkn/dotfiles/sub/.git",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
 			t.Fatal(err)

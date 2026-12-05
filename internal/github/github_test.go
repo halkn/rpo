@@ -108,7 +108,6 @@ func TestRuleset(t *testing.T) {
 func TestApplyPublicUpdatesTheRulesetByName(t *testing.T) {
 	c, srv := newClient(t)
 	srv.On("GET repos/halkn/x/rulesets?includes_parents=false&per_page=100", 200, `[{"id":7,"name":"main"},{"id":8,"name":"ci"}]`)
-	srv.On("GET repos/halkn/x/rulesets/7", 200, `{"id":7,"name":"main"}`)
 	srv.On("PUT repos/halkn/x/rulesets/7", 200, `{}`)
 	srv.On("PATCH repos/halkn/x", 200, `{}`)
 	srv.On("PUT repos/halkn/x/vulnerability-alerts", 204, ``)
@@ -119,7 +118,6 @@ func TestApplyPublicUpdatesTheRulesetByName(t *testing.T) {
 	got := lines(srv.Calls())
 	want := []string{
 		"GET repos/halkn/x/rulesets?includes_parents=false&per_page=100",
-		"GET repos/halkn/x/rulesets/7",
 		"PUT repos/halkn/x/rulesets/7",
 		"PATCH repos/halkn/x", // secret scanning
 		"PATCH repos/halkn/x", // merge settings
@@ -158,6 +156,30 @@ func TestApplyPrivateSkipsRulesetAndSecretScanning(t *testing.T) {
 	for _, call := range srv.Calls() {
 		if strings.Contains(call, "rulesets") || strings.Contains(call, "secret_scanning") {
 			t.Errorf("unexpected call on a private repository: %s", call)
+		}
+	}
+}
+
+// What is skipped follows Skipped alone, so a paid plan only edits the list.
+func TestApplyPrivateSendsWhatSkippedLeavesOut(t *testing.T) {
+	saved := Skipped
+	Skipped = []string{"secret scanning"}
+	t.Cleanup(func() { Skipped = saved })
+	c, srv := newClient(t)
+	srv.On("GET repos/halkn/x/rulesets?includes_parents=false&per_page=100", 200, `[]`)
+	srv.On("POST repos/halkn/x/rulesets", 201, `{}`)
+	srv.On("PATCH repos/halkn/x", 200, `{}`)
+	srv.On("PUT repos/halkn/x/vulnerability-alerts", 204, ``)
+	srv.On("PUT repos/halkn/x/automated-security-fixes", 204, ``)
+	if err := c.Apply(context.Background(), "halkn/x", true); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(lines(srv.Calls()), "POST repos/halkn/x/rulesets") {
+		t.Errorf("ruleset not sent: %q", lines(srv.Calls()))
+	}
+	for _, call := range srv.Calls() {
+		if strings.Contains(call, "secret_scanning") {
+			t.Errorf("unexpected call: %s", call)
 		}
 	}
 }
