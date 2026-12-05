@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -74,33 +75,42 @@ type ruleset struct {
 // findRuleset passes includes_parents=false: the default mixes in organization
 // and enterprise rulesets, whose ids belong to another owner. Updating one is
 // refused, and the repository would be left with no ruleset of its own.
-func (c *Client) findRuleset(ctx context.Context, nwo string) (*ruleset, error) {
+func (c *Client) rulesetID(ctx context.Context, nwo string) (int64, bool, error) {
 	var list []ruleset
 	path := "repos/" + nwo + "/rulesets?includes_parents=false&per_page=100"
 	if err := c.do(ctx, http.MethodGet, path, nil, &list); err != nil {
-		return nil, err
+		return 0, false, err
 	}
 	for _, r := range list {
 		if r.Name == RulesetName {
-			var full ruleset
-			if err := c.do(ctx, http.MethodGet, fmt.Sprintf("repos/%s/rulesets/%d", nwo, r.ID), nil, &full); err != nil {
-				return nil, err
-			}
-			return &full, nil
+			return r.ID, true, nil
 		}
 	}
-	return nil, nil
+	return 0, false, nil
+}
+
+// findRuleset reads the whole ruleset: the listing leaves out its rules.
+func (c *Client) findRuleset(ctx context.Context, nwo string) (*ruleset, error) {
+	id, ok, err := c.rulesetID(ctx, nwo)
+	if err != nil || !ok {
+		return nil, err
+	}
+	var full ruleset
+	if err := c.do(ctx, http.MethodGet, fmt.Sprintf("repos/%s/rulesets/%d", nwo, id), nil, &full); err != nil {
+		return nil, err
+	}
+	return &full, nil
 }
 
 func (c *Client) applyRuleset(ctx context.Context, nwo string) error {
-	existing, err := c.findRuleset(ctx, nwo)
+	id, ok, err := c.rulesetID(ctx, nwo)
 	if err != nil {
 		return err
 	}
-	if existing == nil {
+	if !ok {
 		return c.do(ctx, http.MethodPost, "repos/"+nwo+"/rulesets", Ruleset(), nil)
 	}
-	return c.do(ctx, http.MethodPut, fmt.Sprintf("repos/%s/rulesets/%d", nwo, existing.ID), Ruleset(), nil)
+	return c.do(ctx, http.MethodPut, fmt.Sprintf("repos/%s/rulesets/%d", nwo, id), Ruleset(), nil)
 }
 
 // Skipped names what setup leaves alone on a private repository. GitHub Free
@@ -110,12 +120,18 @@ func (c *Client) applyRuleset(ctx context.Context, nwo string) error {
 // drop the ruleset from this list.
 var Skipped = []string{"ruleset", "secret scanning"}
 
+func skipped(private bool, group string) bool {
+	return private && slices.Contains(Skipped, group)
+}
+
 // Apply sends each group of settings on its own, so that one refused group
 // does not take the others with it, and returns every failure.
 func (c *Client) Apply(ctx context.Context, nwo string, private bool) error {
 	var errs []error
-	if !private {
+	if !skipped(private, "ruleset") {
 		errs = append(errs, c.applyRuleset(ctx, nwo))
+	}
+	if !skipped(private, "secret scanning") {
 		// A request of its own: the endpoint applies a body atomically, and
 		// a rejection here must not cost the merge settings below.
 		errs = append(errs, c.do(ctx, http.MethodPatch, "repos/"+nwo, map[string]any{
@@ -170,9 +186,18 @@ func (c *Client) Report(ctx context.Context, w io.Writer, nwo string) error {
 	fmt.Fprintf(w, "  delete_branch_on_merge:  %t\n", r.DeleteBranchOnMerge)
 	fmt.Fprintf(w, "  has_wiki / has_projects: %t / %t\n", r.HasWiki, r.HasProjects)
 
-	if r.Private {
-		fmt.Fprintf(w, "  ruleset %q:          skipped (private)\n", RulesetName)
+	if err := c.reportRuleset(ctx, w, nwo, r.Private); err != nil {
+		return err
+	}
+	if r.Private && len(Skipped) > 0 {
 		fmt.Fprintf(w, "  skipped on private repositories: %s (GitHub Free does not enforce them there)\n", strings.Join(Skipped, ", "))
+	}
+	return nil
+}
+
+func (c *Client) reportRuleset(ctx context.Context, w io.Writer, nwo string, private bool) error {
+	if skipped(private, "ruleset") {
+		fmt.Fprintf(w, "  ruleset %q:          skipped (private)\n", RulesetName)
 		return nil
 	}
 	rs, err := c.findRuleset(ctx, nwo)

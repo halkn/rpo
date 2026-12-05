@@ -5,7 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
@@ -17,7 +18,8 @@ import (
 // ErrCanceled is returned when the picker is left without a choice.
 var ErrCanceled = errors.New("canceled")
 
-// Update is one source's items arriving, or its failure.
+// Update is one source's items arriving, or its failure. A failure with no
+// items keeps the source's cached items rather than emptying its part.
 type Update struct {
 	Source string
 	Items  []Item
@@ -36,7 +38,6 @@ type model struct {
 	state    *State
 	input    textinput.Model
 	sources  map[string]sourceState
-	errs     []error
 	height   int
 	width    int
 	chosen   []string
@@ -61,12 +62,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case Update:
 		if msg.Err != nil {
 			m.sources[msg.Source] = failed
-			m.errs = append(m.errs, msg.Err)
 		} else {
 			m.sources[msg.Source] = loaded
 		}
-		// A failed refresh keeps the cached items it would have replaced.
-		if msg.Err == nil || msg.Items != nil {
+		if msg.Err == nil || len(msg.Items) > 0 {
 			m.state.SetSource(msg.Source, msg.Items)
 		}
 		return m, nil
@@ -147,16 +146,11 @@ func (m *model) View() tea.View {
 }
 
 func (m *model) status() string {
-	parts := []string{fmt.Sprintf("%d/%d", len(m.state.Matches()), m.state.Total())}
+	parts := []string{fmt.Sprintf("%d/%d", m.state.MatchCount(), m.state.Total())}
 	if n := m.state.SelectedCount(); n > 0 {
 		parts[0] += fmt.Sprintf(" (%d marked)", n)
 	}
-	var names []string
-	for n := range m.sources {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, n := range names {
+	for _, n := range slices.Sorted(maps.Keys(m.sources)) {
 		switch m.sources[n] {
 		case loading:
 			parts = append(parts, n+": loading…")
@@ -171,7 +165,7 @@ func (m *model) status() string {
 // the chosen paths, so `dir=$(rpo get)` captures only those. initial is what
 // is shown at once (from the cache); updates replace it source by source.
 // Every source in pending is shown as loading until its update arrives.
-func Run(ctx context.Context, in io.Reader, out io.Writer, initial []Item, pending []string, updates <-chan Update) ([]string, []error, error) {
+func Run(ctx context.Context, in io.Reader, out io.Writer, initial []Item, pending []string, updates <-chan Update) ([]string, error) {
 	ti := textinput.New()
 	ti.Prompt = "> "
 	ti.Placeholder = "filter"
@@ -195,10 +189,10 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, initial []Item, pendi
 		}
 	}()
 	if _, err := p.Run(); err != nil {
-		return nil, m.errs, err
+		return nil, err
 	}
 	if m.canceled {
-		return nil, m.errs, ErrCanceled
+		return nil, ErrCanceled
 	}
-	return m.chosen, m.errs, nil
+	return m.chosen, nil
 }

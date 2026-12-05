@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -201,13 +203,8 @@ func (c Cache) Save(path string) error {
 
 // Repos is every cached repository, in source order.
 func (c Cache) Repos() []Repo {
-	var names []string
-	for n := range c.Sources {
-		names = append(names, n)
-	}
-	sort.Strings(names)
 	var out []Repo
-	for _, n := range names {
+	for _, n := range slices.Sorted(maps.Keys(c.Sources)) {
 		out = append(out, c.Sources[n].Repos...)
 	}
 	return out
