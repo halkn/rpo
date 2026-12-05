@@ -38,8 +38,14 @@ $REPO_ROOT/dev.azure.com/<org>/<project>/<repo>
 
 ```sh
 go test ./...
-go tool -modfile=tools.mod golangci-lint run ./...
+golangci-lint run ./...
 go tool -modfile=tools.mod goreleaser check
 ```
 
-Go の版は `go.mod` の `toolchain`、開発ツールの版は `tools.mod` で固定している。設計の基準は [docs/design.md](docs/design.md)。
+Go の版は `go.mod` の `toolchain`、goreleaser の版は `tools.mod`、golangci-lint の版は `.golangci-lint-version` で固定している。golangci-lint は `go tool` で入れず、ビルド済みの binary を使う（公式が binary を推奨し、`go tool` での導入は動作を保証していないため）。CI は golangci-lint-action が同じファイルから版を読む。ローカルでは同じ版を入れる（macOS・WSL 共通）。
+
+```sh
+curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$(go env GOPATH)/bin" "$(cat .golangci-lint-version)"
+```
+
+設計の基準は [docs/design.md](docs/design.md)。
