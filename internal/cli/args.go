@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -34,9 +35,9 @@ func (p parsed) value(long string) string {
 
 // last returns whichever of names was given last, or "" if none was.
 func (p parsed) last(names ...string) string {
-	for i := len(p.order) - 1; i >= 0; i-- {
+	for _, v := range slices.Backward(p.order) {
 		for _, n := range names {
-			if p.order[i] == n {
+			if v == n {
 				return n
 			}
 		}

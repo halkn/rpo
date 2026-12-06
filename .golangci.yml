@@ -5,10 +5,22 @@ linters:
     - errorlint
     - gocritic
     - misspell
+    - modernize
     - nilerr
     - unconvert
     - usestdlibvars
   settings:
+    govet:
+      enable-all: true
+      disable:
+        # Not run by gopls.
+        - fieldalignment
+        - findcall
+        - httpmux
+        - reflectvaluecompare
+    staticcheck:
+      checks:
+        - all
     errcheck:
       # A failed write to stdout or stderr has nowhere left to be reported.
       exclude-functions:
