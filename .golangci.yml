@@ -17,9 +17,5 @@ linters:
         - fmt.Fprintln
 formatters:
   enable:
-    - gofmt
+    - gofumpt
     - goimports
-  settings:
-    goimports:
-      local-prefixes:
-        - github.com/halkn/rpo
