@@ -38,17 +38,13 @@ $REPO_ROOT/dev.azure.com/<org>/<project>/<repo>
 
 ```sh
 go test ./...
+golangci-lint fmt ./...
 golangci-lint run ./...
 go tool -modfile=tools.mod goreleaser check
 ```
 
-Go の版は `go.mod` の `toolchain`、goreleaser の版は `tools.mod`、golangci-lint の版は `.golangci-lint-version` で固定している。golangci-lint は `go tool` で入れず、ビルド済みの binary を使う（公式が binary を推奨し、`go tool` での導入は動作を保証していないため）。CI は golangci-lint-action が `.golangci-lint-version` から版を読み、その結果を正とする。手元は固定版より新しい版でよい。新しい版で指摘が増えたら、直したうえで `.golangci-lint-version` を上げる。
+Go の版は `go.mod` の `toolchain`、goreleaser の版は `tools.mod`、golangci-lint の版は `.golangci-lint-version` で固定している。lint と format は golangci-lint だけで行う。golangci-lint は `go tool` で入れず、ビルド済みの binary を使う（公式が binary を推奨し、`go tool` での導入は動作を保証していないため）。CI は golangci-lint-action が `.golangci-lint-version` から版を読む。手元は固定版より新しい版でよい。手元で新しい指摘が出たら直し、CI が版の違いで落ちたら `.golangci-lint-version` を上げる。メジャー版が変わるときは設定の互換性が切れるので、手元と CI を同時に上げる。
 
-手元と CI で結果が食い違い、固定版で確かめたいときは、固定版を作業ツリーの `./bin` に入れて使う（macOS・WSL 共通）。
-
-```sh
-curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b ./bin "$(cat .golangci-lint-version)"
-./bin/golangci-lint run ./...
-```
+Go の版を上げたときは `go fix ./...` を流す。CI では走らせない。
 
 設計の基準は [docs/design.md](docs/design.md)。

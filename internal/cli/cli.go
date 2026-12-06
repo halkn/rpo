@@ -82,16 +82,14 @@ func Run(ctx context.Context, args []string, env Env) int {
 	if err == nil {
 		return 0
 	}
-	var ue *usageError
-	if errors.As(err, &ue) {
+	if ue, ok := errors.AsType[*usageError](err); ok {
 		if ue.err != nil {
 			fmt.Fprintln(env.Stderr, ue.err)
 		}
 		fmt.Fprint(env.Stderr, ue.usage)
 		return 1
 	}
-	var ee *exitError
-	if errors.As(err, &ee) {
+	if ee, ok := errors.AsType[*exitError](err); ok {
 		if ee.err != nil {
 			fmt.Fprintln(env.Stderr, ee.err)
 		}
@@ -207,8 +205,7 @@ func git(env Env, args ...string) error {
 	cmd := exec.Command("git", args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = env.Stdin, env.Stderr, env.Stderr
 	if err := cmd.Run(); err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
+		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 			return &exitError{code: ee.ExitCode(), err: fmt.Errorf("git %s failed", args[0])}
 		}
 		return fmt.Errorf("git: %w", err)
@@ -383,8 +380,8 @@ func cmdSetup(ctx context.Context, args []string, env Env) error {
 		if cmd.Run() != nil {
 			return errors.New("rpo setup: no origin remote here; name the repository")
 		}
-		loc, err := layout.Parse(strings.TrimSpace(out.String()))
-		if err != nil || loc.Host != github.Host || !github.ValidNWO(loc.Path) {
+		loc, parseErr := layout.Parse(strings.TrimSpace(out.String()))
+		if parseErr != nil || loc.Host != github.Host || !github.ValidNWO(loc.Path) {
 			return fmt.Errorf("rpo setup: origin is not a GitHub repository: %s", strings.TrimSpace(out.String()))
 		}
 		nwo = loc.Path
