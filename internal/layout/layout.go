@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -301,8 +302,9 @@ func IsCloned(dir string) bool {
 
 // List walks the two depths the layout has rather than starting a git process
 // per candidate. A directory starting with a dot is listed when it is a clone
-// (.github) but not searched for more. A symlinked directory is searched, as Find
-// does; the depth limit is what ends a link that leads back up. The order is bytewise so it does not
+// (.github) but not searched for more. A symlinked directory is searched, as
+// Find does, so a clone is listed under each of its paths; the depth limit is
+// what ends a link that leads back up. The order is bytewise so it does not
 // depend on the locale.
 func List(root string) ([]string, error) {
 	var rels []string
@@ -346,6 +348,36 @@ func List(root string) ([]string, error) {
 	}
 	sort.Strings(rels)
 	return rels, nil
+}
+
+// Distinct is rels with one path for each directory: symlinks can give a clone
+// several, and a name that means only that clone is not ambiguous. The path
+// with no symlink in it is the one kept, or else the first. Directories are
+// compared, not resolved paths, since a link may spell its target in another
+// case.
+func Distinct(root string, rels []string) []string {
+	if len(rels) < 2 {
+		return rels
+	}
+	realRoot, _ := filepath.EvalSymlinks(root)
+	var out []string
+	var dirs []os.FileInfo
+	for _, rel := range rels {
+		path := filepath.Join(root, rel)
+		fi, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		i := slices.IndexFunc(dirs, func(d os.FileInfo) bool { return os.SameFile(d, fi) })
+		if i < 0 {
+			out, dirs = append(out, rel), append(dirs, fi)
+			continue
+		}
+		if resolved, err := filepath.EvalSymlinks(path); err == nil && resolved == filepath.Join(realRoot, rel) {
+			out[i] = rel
+		}
+	}
+	return out
 }
 
 // leadsToDir stats only a symlink, since the entry already answers for the rest.
