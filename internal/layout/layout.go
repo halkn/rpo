@@ -83,6 +83,14 @@ func Parse(spec string) (Location, error) {
 		if !allowedSchemes[u.Scheme] {
 			return Location{}, fmt.Errorf("%q: unsupported scheme %q", Redact(spec), u.Scheme)
 		}
+		// The part of a password before an unescaped / reads as a port. The path
+		// is taken from s, since u may have undone a %40 in it.
+		_, afterScheme, _ := strings.Cut(s, "://")
+		_, rest, _ := strings.Cut(afterScheme, "/")
+		hasPort := u.Port() != "" || strings.HasSuffix(u.Host, ":")
+		if strings.Contains(u.RawQuery+u.Fragment, "@") || (hasPort && hidesUserinfo(rest)) {
+			return Location{}, errUserinfo
+		}
 		host, path, clone = u.Hostname(), u.Path, s
 	case strings.Contains(s, ":"):
 		before, after, _ := strings.Cut(s, ":")
@@ -91,10 +99,11 @@ func Parse(spec string) (Location, error) {
 		if strings.Contains(before, "/") || strings.HasPrefix(after, ":") {
 			return Location{}, fmt.Errorf("cannot tell the host of %q", Redact(spec))
 		}
-		first, _, _ := strings.Cut(after, "/")
+		// With no user name, <host>:<org>/<name with an @> cannot be told from
+		// <user>:<token with a />@<host>, so it is refused too.
 		i := strings.LastIndex(before, "@")
-		if strings.Contains(first, "@") || (i < 0 && strings.Contains(after, "@")) {
-			return Location{}, errNoScheme
+		if hidesUserinfo(after) || (i < 0 && strings.Contains(after, "@")) {
+			return Location{}, errUserinfo
 		}
 		before = before[i+1:]
 		host, path, clone = before, unescape(after), s
@@ -103,7 +112,7 @@ func Parse(spec string) (Location, error) {
 		segs := strings.Split(s, "/")
 		switch {
 		case strings.Contains(segs[0], "@"):
-			return Location{}, errNoScheme
+			return Location{}, errUserinfo
 		case len(segs) == 2:
 			host, path = GitHubHost, s
 			clone = httpsURL(GitHubHost, segs)
@@ -127,11 +136,20 @@ func Parse(spec string) (Location, error) {
 	return loc, nil
 }
 
-// errNoScheme refuses <user>:<token>@<host>/<path> and <token>@<host>/<path>,
-// which are a URL missing its https://. Read as the scp-like or <host>/<path>
-// form, the token would become part of the clone's directory, and git prints
-// that. It does not quote the spec.
-var errNoScheme = errors.New("a repository given with a user name or token must be a URL starting with https://")
+// errUserinfo refuses a spec that may have a credential in its path. It does not
+// quote the spec.
+var errUserinfo = errors.New("cannot tell a user name or token from the path: use a URL starting with https://, and write / in the password as %2F and @ in the path as %40")
+
+// hidesUserinfo reports whether path may be the end of a <user>:<token>@ and
+// the host and path after it, as when the https:// is missing or a / in the
+// token was taken for the end of the host. Read as a path, the token would
+// become part of the clone's directory, and git prints that. An @ in the last
+// of several elements is part of the repository's name, as in org/app@2.0: a
+// host there would have no repository after it.
+func hidesUserinfo(path string) bool {
+	before, after, found := strings.Cut(path, "@")
+	return found && (!strings.Contains(before, "/") || strings.Contains(after, "/"))
+}
 
 // allowedSchemes are the transports a hosting service hands out. Anything else
 // (file, ext, a remote helper) is not a repository this layout can name.

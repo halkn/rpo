@@ -54,7 +54,16 @@ func TestParse(t *testing.T) {
 		{"my%20org/my%20repo", "github.com/my org/my repo", "https://github.com/my%20org/my%20repo"},
 		// A % that starts no escape is part of the name.
 		{"dev.azure.com/org/100%/repo", "dev.azure.com/org/100%/repo", "https://dev.azure.com/org/100%25/_git/repo"},
-		// Only an @ where a URL's host would follow it makes a spec a URL.
+		// An @ in a name is not a credential, and what list prints for it has to
+		// be something get takes back.
+		{"https://host.example/~me@corp.example/repo", "host.example/~me@corp.example/repo", "https://host.example/~me@corp.example/repo"},
+		{"host.example/~me@corp.example/repo", "host.example/~me@corp.example/repo", "https://host.example/~me@corp.example/repo"},
+		{"https://org@dev.azure.com/org/proj/_git/app@2.0", "dev.azure.com/org/proj/app@2.0", "https://org@dev.azure.com/org/proj/_git/app@2.0"},
+		{"git@ssh.dev.azure.com:v3/org/proj/app@2.0", "dev.azure.com/org/proj/app@2.0", "git@ssh.dev.azure.com:v3/org/proj/app@2.0"},
+		{"https://[::1]/~me@corp.example/repo", "::1/~me@corp.example/repo", "https://[::1]/~me@corp.example/repo"},
+		{"https://host.example:8443/My Project%40x/repo", "host.example/My Project@x/repo", "https://host.example:8443/My Project%40x/repo"},
+		{"ssh://git@host.example:22/org/a@b.git", "host.example/org/a@b", "ssh://git@host.example:22/org/a@b.git"},
+		{"ssh://git@host.example:22/~me%40corp.example/repo", "host.example/~me@corp.example/repo", "ssh://git@host.example:22/~me%40corp.example/repo"},
 		{"git@host.example:org/a@b", "host.example/org/a@b", "git@host.example:org/a@b"},
 		{"git@host.example:org/100%", "host.example/org/100%", "git@host.example:org/100%"},
 		{"GitHub.com/halkn/Rpo", "github.com/halkn/Rpo", "https://GitHub.com/halkn/Rpo"},

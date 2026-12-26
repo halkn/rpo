@@ -360,6 +360,15 @@ func TestErrorsHideCredentials(t *testing.T) {
 		// directory named after the token.
 		"user:DUMMYTOKEN@example.com/a/b",
 		"user:1/DUMMYTOKEN@example.com/a/b",
+		"me@example.com:1/DUMMYTOKEN@example.com/a/b",
+		"user:1/DUMMYTOKEN@gitserver/a/b",
+		"user:1/DUMMYTOKEN@gitserver",
+		// A / in the password ends the host early, and the rest is the path.
+		"https://user:1/DUMMYTOKEN@example.com/a/b",
+		"https://me@example.com:1/DUMMYTOKEN@example.com/a/b",
+		"https://user:/DUMMYTOKEN@example.com/a/b",
+		"https://user:1/a/b?DUMMYTOKEN@example.com/a/b",
+		"https://user:1/a/b#DUMMYTOKEN@gitserver",
 		"me@example.com:DUMMYTOKEN@example.com/a/b",
 		"DUMMYTOKEN@example.com/a/b",
 		"DUMMYTOKEN@example.com/a",
