@@ -235,15 +235,13 @@ func (f *Finder) Find(l Location) (string, bool) {
 			switch {
 			case e.Name() == seg:
 				exact = true
-			case fold == "" && e.IsDir() && strings.EqualFold(e.Name(), seg):
+			case fold == "" && strings.EqualFold(e.Name(), seg) && isDir(filepath.Join(dir, e.Name())):
 				fold = e.Name()
 			}
 		}
-		if exact {
-			if fi, err := os.Stat(filepath.Join(dir, seg)); err == nil && fi.IsDir() {
-				dir = filepath.Join(dir, seg)
-				continue
-			}
+		if exact && isDir(filepath.Join(dir, seg)) {
+			dir = filepath.Join(dir, seg)
+			continue
 		}
 		if fold == "" {
 			return "", false
@@ -251,6 +249,12 @@ func (f *Finder) Find(l Location) (string, bool) {
 		dir = filepath.Join(dir, fold)
 	}
 	return dir, IsCloned(dir)
+}
+
+// isDir follows symlinks, since a clone can be one.
+func isDir(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.IsDir()
 }
 
 // IsCloned is the test both `list` and `get` use: the .git is what says a clone
