@@ -404,7 +404,7 @@ func originRepo() (string, error) {
 	origin := strings.TrimSpace(string(out))
 	loc, err := layout.Parse(origin)
 	if err != nil || loc.Host != github.Host || !github.ValidNWO(loc.Path) {
-		return "", fmt.Errorf("rpo setup: origin is not a GitHub repository: %s", origin)
+		return "", fmt.Errorf("rpo setup: origin is not a GitHub repository: %s", layout.Redact(origin))
 	}
 	return loc.Path, nil
 }
@@ -420,7 +420,7 @@ func cmdSetup(ctx context.Context, env Env, p parsed) error {
 	// Checked before GitHub is reached for, so a typo is reported as one.
 	if given {
 		if !github.ValidNWO(nwo) {
-			return fmt.Errorf("rpo setup: expected <owner>/<repo>, got '%s'", nwo)
+			return fmt.Errorf("rpo setup: expected <owner>/<repo>, got '%s'", layout.Redact(nwo))
 		}
 	} else if nwo, err = originRepo(); err != nil {
 		return err
