@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/halkn/rpo/internal/fuzzy"
 	"github.com/halkn/rpo/internal/github"
@@ -258,7 +259,12 @@ func git(env Env, args ...string) error {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = env.Stdin, env.Stderr, env.Stderr
 	if err := cmd.Run(); err != nil {
 		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
-			return &exitError{code: ee.ExitCode(), err: fmt.Errorf("git %s failed", args[0])}
+			code := ee.ExitCode()
+			// ExitCode is -1 for any signal.
+			if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() && ws.Signal() == syscall.SIGINT {
+				code = exitCanceled
+			}
+			return &exitError{code: code, err: fmt.Errorf("git %s failed", args[0])}
 		}
 		return fmt.Errorf("git: %w", err)
 	}
