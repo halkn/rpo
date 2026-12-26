@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/halkn/rpo/internal/github"
@@ -107,84 +108,105 @@ func Run(ctx context.Context, args []string, env Env) int {
 	return 1
 }
 
+// command is one subcommand. The parser, --help and the completion all read
+// this, so a command is described in one place.
+type command struct {
+	name  string
+	usage string
+	flags []flag
+	// operands lists what the operand can be, given the words before it, or
+	// is nil when there is nothing to offer.
+	operands func(env Env, words []string) []string
+	run      func(ctx context.Context, env Env, p parsed) error
+}
+
+var commands = []command{
+	{name: "root", usage: "usage: rpo root", run: cmdRoot},
+	{
+		name:     "list",
+		usage:    "usage: rpo list [--full-path] [<query>]",
+		flags:    []flag{{long: "full-path", short: 'p'}},
+		operands: cloneNames,
+		run:      cmdList,
+	},
+	{
+		name:  "remote",
+		usage: "usage: rpo remote [--missing] [--all] [--source github|azure]",
+		flags: []flag{{long: "missing"}, {long: "all"}, {long: "source", takesValue: true}},
+		run:   cmdRemote,
+	},
+	{
+		name:     "get",
+		usage:    "usage: rpo get [-u] [<spec>]",
+		flags:    []flag{{long: "update", short: 'u'}},
+		operands: getNames,
+		run:      cmdGet,
+	},
+	{name: "cd", usage: "usage: rpo cd [<query>]", operands: cloneNames, run: cmdCd},
+	{
+		name:  "create",
+		usage: "usage: rpo create [--public] <name>",
+		flags: []flag{{long: "public"}, {long: "private"}},
+		run:   cmdCreate,
+	},
+	{
+		name:     "setup",
+		usage:    "usage: rpo setup [--dry-run] [<owner>/<repo>] | rpo setup --print-ruleset",
+		flags:    []flag{{long: "dry-run"}, {long: "print-ruleset"}},
+		operands: setupNames,
+		run:      cmdSetup,
+	},
+	scriptCommand("init", initScripts),
+	scriptCommand("completion", completionScripts),
+}
+
+func findCommand(name string) (command, bool) {
+	i := slices.IndexFunc(commands, func(c command) bool { return c.name == name })
+	if i < 0 {
+		return command{}, false
+	}
+	return commands[i], true
+}
+
 func dispatch(ctx context.Context, args []string, env Env) error {
 	if len(args) == 0 {
 		return &usageError{usage: usage}
 	}
-	cmd, rest := args[0], args[1:]
-	switch cmd {
-	case "root":
-		return cmdRoot(rest, env)
-	case "list":
-		return cmdList(rest, env)
-	case "remote":
-		return cmdRemote(ctx, rest, env)
-	case "get":
-		return cmdGet(ctx, rest, env)
-	case "cd":
-		return cmdCd(ctx, rest, env)
-	case "create":
-		return cmdCreate(ctx, rest, env)
-	case "setup":
-		return cmdSetup(ctx, rest, env)
-	case "init":
-		return cmdScript(rest, env, "init", initScripts)
-	case "completion":
-		return cmdScript(rest, env, "completion", completionScripts)
+	name, rest := args[0], args[1:]
+	switch name {
 	case completeCommand:
 		return cmdComplete(rest, env)
 	case "-h", "--help", "help":
 		fmt.Fprint(env.Stdout, usage)
 		return nil
-	default:
-		return &usageError{err: fmt.Errorf("rpo: unknown subcommand: %s", cmd), usage: usage}
 	}
+	cmd, ok := findCommand(name)
+	if !ok {
+		return &usageError{err: fmt.Errorf("rpo: unknown subcommand: %s", name), usage: usage}
+	}
+	p, err := parseArgs(cmd, rest)
+	if err != nil {
+		return p.misuse(err)
+	}
+	if p.help {
+		fmt.Fprintln(env.Stdout, cmd.usage)
+		return nil
+	}
+	return cmd.run(ctx, env, p)
 }
-
-// The options of each command, shared by its parser and the completion.
-var (
-	listFlags   = []flag{{long: "full-path", short: 'p'}}
-	remoteFlags = []flag{{long: "missing"}, {long: "all"}, {long: "source", takesValue: true}}
-	getFlags    = []flag{{long: "update", short: 'u'}}
-	createFlags = []flag{{long: "public"}, {long: "private"}}
-	setupFlags  = []flag{{long: "dry-run"}, {long: "print-ruleset"}}
-)
 
 func (e Env) root() string { return layout.Root(e.Getenv, e.Home) }
 
-// parseOrUsage handles -h and option errors the same way in every command.
-func parseOrUsage(env Env, cmd, cmdUsage string, args []string, flags []flag) (parsed, bool, error) {
-	p, err := parseArgs(cmd, args, flags)
-	if err != nil {
-		return p, false, &usageError{err: err, usage: cmdUsage + "\n"}
-	}
-	if p.help {
-		fmt.Fprintln(env.Stdout, cmdUsage)
-		return p, false, nil
-	}
-	return p, true, nil
-}
-
-func cmdRoot(args []string, env Env) error {
-	const u = "usage: rpo root"
-	p, ok, err := parseOrUsage(env, "rpo root", u, args, nil)
-	if !ok {
-		return err
-	}
+func cmdRoot(_ context.Context, env Env, p parsed) error {
 	if len(p.operands) > 0 {
-		return &usageError{err: errors.New("rpo root: takes no arguments"), usage: u + "\n"}
+		return p.misuse(p.errorf("takes no arguments"))
 	}
 	fmt.Fprintln(env.Stdout, env.root())
 	return nil
 }
 
-func cmdList(args []string, env Env) error {
-	const u = "usage: rpo list [--full-path] [<query>]"
-	p, ok, err := parseOrUsage(env, "rpo list", u, args, listFlags)
-	if !ok {
-		return err
-	}
-	query, _, err := p.operand("rpo list", "query")
+func cmdList(_ context.Context, env Env, p parsed) error {
+	query, _, err := p.operand("query")
 	if err != nil {
 		return err
 	}
@@ -259,13 +281,8 @@ func clone(env Env, loc layout.Location, update bool) (string, error) {
 	return dir, nil
 }
 
-func cmdGet(ctx context.Context, args []string, env Env) error {
-	const u = "usage: rpo get [-u] [<spec>]"
-	p, ok, err := parseOrUsage(env, "rpo get", u, args, getFlags)
-	if !ok {
-		return err
-	}
-	spec, given, err := p.operand("rpo get", "repository")
+func cmdGet(ctx context.Context, env Env, p parsed) error {
+	spec, given, err := p.operand("repository")
 	if err != nil {
 		return err
 	}
@@ -273,12 +290,12 @@ func cmdGet(ctx context.Context, args []string, env Env) error {
 		// The picker lists repositories with no clone, so there is nothing for
 		// -u to update.
 		if p.has("update") {
-			return &usageError{err: errors.New("rpo get: -u needs a repository"), usage: u + "\n"}
+			return p.misuse(p.errorf("-u needs a repository"))
 		}
-		return getInteractive(ctx, env, u)
+		return getInteractive(ctx, env, p)
 	}
 	if spec == "" {
-		return &usageError{usage: u + "\n"}
+		return p.misuse(nil)
 	}
 	spec, err = qualify(ctx, env, spec)
 	if err != nil {
@@ -296,18 +313,13 @@ func cmdGet(ctx context.Context, args []string, env Env) error {
 	return nil
 }
 
-func cmdCreate(ctx context.Context, args []string, env Env) error {
-	const u = "usage: rpo create [--public] <name>"
-	p, ok, err := parseOrUsage(env, "rpo create", u, args, createFlags)
-	if !ok {
-		return err
-	}
-	name, _, err := p.operand("rpo create", "name")
+func cmdCreate(ctx context.Context, env Env, p parsed) error {
+	name, _, err := p.operand("name")
 	if err != nil {
 		return err
 	}
 	if name == "" {
-		return &usageError{usage: u + "\n"}
+		return p.misuse(nil)
 	}
 	private := p.last("public", "private") != "public"
 
@@ -335,10 +347,11 @@ func cmdCreate(ctx context.Context, args []string, env Env) error {
 	if err != nil {
 		return fmt.Errorf("rpo create: %w", err)
 	}
-	if dir, ok := layout.NewFinder(env.root()).Find(loc); ok || exists(loc.Dir(env.root())) {
-		if !ok {
-			dir = loc.Dir(env.root())
-		}
+	dir, cloned := layout.NewFinder(env.root()).Find(loc)
+	if !cloned {
+		dir = loc.Dir(env.root())
+	}
+	if exists(dir) {
 		return fmt.Errorf("rpo create: %s already exists", dir)
 	}
 
@@ -358,7 +371,7 @@ func cmdCreate(ctx context.Context, args []string, env Env) error {
 	if exists(loc.Dir(env.root())) {
 		return fmt.Errorf("rpo create: %s was created, but %s already exists; not cloned", r.FullName, loc.Dir(env.root()))
 	}
-	dir, err := clone(env, loc, false)
+	dir, err = clone(env, loc, false)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "rpo create: %s exists on GitHub but could not be cloned\n", r.FullName)
 		return err
@@ -377,13 +390,24 @@ func cmdCreate(ctx context.Context, args []string, env Env) error {
 	return nil
 }
 
-func cmdSetup(ctx context.Context, args []string, env Env) error {
-	const u = "usage: rpo setup [--dry-run] [<owner>/<repo>] | rpo setup --print-ruleset"
-	p, ok, err := parseOrUsage(env, "rpo setup", u, args, setupFlags)
-	if !ok {
-		return err
+// originRepo is the GitHub repository origin names. Read from origin rather than
+// left to gh's notion of the current repository: in a clone of a fork that is
+// the base repository, and a ruleset with no bypass actor would land upstream.
+func originRepo() (string, error) {
+	out, err := exec.Command("git", "remote", "get-url", "origin").Output()
+	if err != nil {
+		return "", errors.New("rpo setup: no origin remote here; name the repository")
 	}
-	nwo, given, err := p.operand("rpo setup", "repository")
+	origin := strings.TrimSpace(string(out))
+	loc, err := layout.Parse(origin)
+	if err != nil || loc.Host != github.Host || !github.ValidNWO(loc.Path) {
+		return "", fmt.Errorf("rpo setup: origin is not a GitHub repository: %s", origin)
+	}
+	return loc.Path, nil
+}
+
+func cmdSetup(ctx context.Context, env Env, p parsed) error {
+	nwo, given, err := p.operand("repository")
 	if err != nil {
 		return err
 	}
@@ -395,21 +419,8 @@ func cmdSetup(ctx context.Context, args []string, env Env) error {
 		if !github.ValidNWO(nwo) {
 			return fmt.Errorf("rpo setup: expected <owner>/<repo>, got '%s'", nwo)
 		}
-	} else {
-		// Resolved from origin rather than left to gh's notion of the current
-		// repository: in a clone of a fork that is the base repository, and
-		// a ruleset with no bypass actor would land upstream.
-		var out strings.Builder
-		cmd := exec.Command("git", "remote", "get-url", "origin")
-		cmd.Stdout, cmd.Stderr = &out, io.Discard
-		if cmd.Run() != nil {
-			return errors.New("rpo setup: no origin remote here; name the repository")
-		}
-		loc, parseErr := layout.Parse(strings.TrimSpace(out.String()))
-		if parseErr != nil || loc.Host != github.Host || !github.ValidNWO(loc.Path) {
-			return fmt.Errorf("rpo setup: origin is not a GitHub repository: %s", strings.TrimSpace(out.String()))
-		}
-		nwo = loc.Path
+	} else if nwo, err = originRepo(); err != nil {
+		return err
 	}
 
 	client, err := env.GitHub()
@@ -455,14 +466,9 @@ func sources(env Env, only string) ([]remote.Source, error) {
 	}
 }
 
-func cmdRemote(ctx context.Context, args []string, env Env) error {
-	const u = "usage: rpo remote [--missing] [--all] [--source github|azure]"
-	p, ok, err := parseOrUsage(env, "rpo remote", u, args, remoteFlags)
-	if !ok {
-		return err
-	}
+func cmdRemote(ctx context.Context, env Env, p parsed) error {
 	if len(p.operands) > 0 {
-		return &usageError{err: errors.New("rpo remote: takes no operand"), usage: u + "\n"}
+		return p.misuse(p.errorf("takes no operand"))
 	}
 	only := p.value("source")
 	// "" means every source to sources(), which --source= must not mean.

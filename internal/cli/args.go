@@ -15,12 +15,23 @@ type flag struct {
 }
 
 type parsed struct {
+	cmd command
 	// seen holds each long name given, with its values for takesValue flags,
 	// in the order given, so the last of --public/--private can win.
 	seen     map[string][]string
 	order    []string
 	operands []string
 	help     bool
+}
+
+// errorf is an error under the command's name.
+func (p parsed) errorf(format string, a ...any) error {
+	return fmt.Errorf("rpo %s: %w", p.cmd.name, fmt.Errorf(format, a...))
+}
+
+// misuse is err, or nothing when it is nil, followed by the command's usage.
+func (p parsed) misuse(err error) error {
+	return &usageError{err: err, usage: p.cmd.usage + "\n"}
 }
 
 func (p parsed) has(long string) bool { _, ok := p.seen[long]; return ok }
@@ -49,8 +60,8 @@ func (p parsed) last(names ...string) string {
 // (-uh). -h/--help wins over everything else on the line, including an
 // unknown option, so asking for usage never fails. `--` is not an
 // end-of-options marker: no operand here can start with a dash.
-func parseArgs(cmd string, args []string, flags []flag) (parsed, error) {
-	p := parsed{seen: map[string][]string{}}
+func parseArgs(cmd command, args []string) (parsed, error) {
+	p := parsed{cmd: cmd, seen: map[string][]string{}}
 	for _, a := range args {
 		if a == "-h" || a == "--help" || (len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.Contains(a, "h")) {
 			p.help = true
@@ -58,7 +69,7 @@ func parseArgs(cmd string, args []string, flags []flag) (parsed, error) {
 		}
 	}
 	find := func(match func(flag) bool) (flag, bool) {
-		for _, f := range flags {
+		for _, f := range cmd.flags {
 			if match(f) {
 				return f, true
 			}
@@ -72,11 +83,11 @@ func parseArgs(cmd string, args []string, flags []flag) (parsed, error) {
 			name, val, hasVal := strings.Cut(a[2:], "=")
 			f, ok := find(func(f flag) bool { return f.long == name })
 			if !ok || name == "" || (hasVal && !f.takesValue) {
-				return p, fmt.Errorf("%s: unknown option: %s", cmd, a)
+				return p, p.errorf("unknown option: %s", a)
 			}
 			if f.takesValue && !hasVal {
 				if i+1 >= len(args) {
-					return p, fmt.Errorf("%s: option --%s needs a value", cmd, name)
+					return p, p.errorf("option --%s needs a value", name)
 				}
 				i++
 				val = args[i]
@@ -87,7 +98,7 @@ func parseArgs(cmd string, args []string, flags []flag) (parsed, error) {
 			for j := 1; j < len(a); j++ {
 				f, ok := find(func(f flag) bool { return f.short == a[j] && !f.takesValue })
 				if !ok {
-					return p, fmt.Errorf("%s: unknown option: -%c", cmd, a[j])
+					return p, p.errorf("unknown option: -%c", a[j])
 				}
 				p.seen[f.long] = append(p.seen[f.long], "")
 				p.order = append(p.order, f.long)
@@ -102,13 +113,13 @@ func parseArgs(cmd string, args []string, flags []flag) (parsed, error) {
 // operand returns the one operand, "" when there is none, and an error for
 // more than one. An empty string still counts as one, so `get ” x` is
 // refused rather than taken as `get x`.
-func (p parsed) operand(cmd, what string) (string, bool, error) {
+func (p parsed) operand(what string) (string, bool, error) {
 	switch len(p.operands) {
 	case 0:
 		return "", false, nil
 	case 1:
 		return p.operands[0], true, nil
 	default:
-		return "", false, fmt.Errorf("%s: expected at most one %s", cmd, what)
+		return "", false, p.errorf("expected at most one %s", what)
 	}
 }
