@@ -90,14 +90,19 @@ func Parse(spec string) (Location, error) {
 		if strings.Contains(before, "/") || strings.HasPrefix(after, ":") {
 			return Location{}, fmt.Errorf("cannot tell the host of %q", Redact(spec))
 		}
-		if i := strings.LastIndex(before, "@"); i >= 0 {
-			before = before[i+1:]
+		first, _, _ := strings.Cut(after, "/")
+		i := strings.LastIndex(before, "@")
+		if strings.Contains(first, "@") || (i < 0 && strings.Contains(after, "@")) {
+			return Location{}, errNoScheme
 		}
+		before = before[i+1:]
 		host, path, clone = before, unescape(after), s
 	default:
 		s = unescape(s)
 		segs := strings.Split(s, "/")
 		switch {
+		case strings.Contains(segs[0], "@"):
+			return Location{}, errNoScheme
 		case len(segs) == 2:
 			host, path = GitHubHost, s
 			clone = httpsURL(GitHubHost, segs)
@@ -120,6 +125,12 @@ func Parse(spec string) (Location, error) {
 	loc.CloneURL = clone
 	return loc, nil
 }
+
+// errNoScheme refuses <user>:<token>@<host>/<path> and <token>@<host>/<path>,
+// which are a URL missing its https://. Read as the scp-like or <host>/<path>
+// form, the token would become part of the clone's directory, and git prints
+// that. It does not quote the spec.
+var errNoScheme = errors.New("a repository given with a user name or token must be a URL starting with https://")
 
 // allowedSchemes are the transports a hosting service hands out. Anything else
 // (file, ext, a remote helper) is not a repository this layout can name.

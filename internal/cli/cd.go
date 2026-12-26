@@ -48,7 +48,7 @@ func oneClone(rels []string, query string) (string, error) {
 	found := matchClones(rels, query)
 	switch len(found) {
 	case 0:
-		return "", fmt.Errorf("rpo cd: no clone matches %q", query)
+		return "", fmt.Errorf("rpo cd: no clone matches %q", layout.Redact(query))
 	case 1:
 		return found[0], nil
 	default:

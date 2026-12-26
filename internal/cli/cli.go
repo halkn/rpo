@@ -184,7 +184,7 @@ func dispatch(ctx context.Context, args []string, env Env) error {
 	}
 	cmd, ok := findCommand(name)
 	if !ok {
-		return &usageError{err: fmt.Errorf("rpo: unknown subcommand: %s", name), usage: usage}
+		return &usageError{err: fmt.Errorf("rpo: unknown subcommand: %s", layout.Redact(name)), usage: usage}
 	}
 	p, err := parseArgs(cmd, rest)
 	if err != nil {
@@ -344,7 +344,7 @@ func cmdCreate(ctx context.Context, env Env, p parsed) error {
 	// GitHub rewrites other characters (a space becomes -), which would make
 	// the directory checked below differ from the one cloned into.
 	if !github.ValidName(name) {
-		return fmt.Errorf("rpo create: %q is not a repository name GitHub keeps as given (letters, digits, '.', '-', '_')", name)
+		return fmt.Errorf("rpo create: %q is not a repository name GitHub keeps as given (letters, digits, '.', '-', '_')", layout.Redact(name))
 	}
 	loc, err := layout.Parse(me + "/" + name)
 	if err != nil {

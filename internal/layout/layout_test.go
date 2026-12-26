@@ -53,6 +53,8 @@ func TestParse(t *testing.T) {
 		{"my%20org/my%20repo", "github.com/my org/my repo", "https://github.com/my%20org/my%20repo"},
 		// A % that starts no escape is part of the name.
 		{"dev.azure.com/org/100%/repo", "dev.azure.com/org/100%/repo", "https://dev.azure.com/org/100%25/_git/repo"},
+		// Only an @ where a URL's host would follow it makes a spec a URL.
+		{"git@host.example:org/a@b", "host.example/org/a@b", "git@host.example:org/a@b"},
 		{"git@host.example:org/100%", "host.example/org/100%", "git@host.example:org/100%"},
 		{"GitHub.com/halkn/Rpo", "github.com/halkn/Rpo", "https://GitHub.com/halkn/Rpo"},
 		{"https://org.visualstudio.com/Proj/_git/repo", "dev.azure.com/org/Proj/repo", "https://org.visualstudio.com/Proj/_git/repo"},
@@ -100,6 +102,11 @@ func TestParseRefusesUnsafe(t *testing.T) {
 		"ext::sh -c touch% /tmp/x",
 		"ftp://github.com/a/b",
 		"file:///etc/x/y",
+		"user:TOKEN@example.com/a/b",
+		"user:TO/KEN@example.com/a/b",
+		"me@example.com:TOKEN@example.com/a/b",
+		"TOKEN@example.com/a/b",
+		"TOKEN@example.com/a",
 	} {
 		if loc, err := Parse(spec); err == nil {
 			t.Errorf("Parse(%q) = %q, want an error", spec, loc.Rel())
