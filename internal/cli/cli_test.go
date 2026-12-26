@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -69,6 +71,19 @@ func (r *run) run(args ...string) *run {
 	r.code = Run(context.Background(), args, r.env)
 	r.stdout, r.stderr = stdout.String(), stderr.String()
 	return r
+}
+
+// fail runs a command that returns err, for errors that otherwise take the
+// picker to produce.
+func (r *run) fail(err error) {
+	r.t.Helper()
+	saved := commands
+	defer func() { commands = saved }()
+	commands = append(slices.Clone(saved), command{
+		name: "fail",
+		run:  func(context.Context, Env, parsed) error { return err },
+	})
+	r.run("fail")
 }
 
 func (r *run) calls() []string {
@@ -193,6 +208,22 @@ func TestGitExitStatusPassesThrough(t *testing.T) {
 	r.run("get", "halkn/x")
 	if r.code != 128 || r.stdout != "" {
 		t.Errorf("code %d stdout %q", r.code, r.stdout)
+	}
+}
+
+// Each of several failures names its repository, and the status is still git's.
+func TestRunReportsEveryFailure(t *testing.T) {
+	failure := func(key string) error {
+		return fmt.Errorf("rpo get: %s: %w", key, &exitError{code: 128, err: errors.New("git clone failed")})
+	}
+	r := newRun(t)
+	r.fail(errors.Join(failure("a/1"), failure("a/2")))
+	if r.code != 128 || r.stderr != "rpo get: a/1: git clone failed\nrpo get: a/2: git clone failed\n" {
+		t.Errorf("failed clones: %d %q", r.code, r.stderr)
+	}
+	r.fail(&exitError{code: exitCanceled})
+	if r.code != exitCanceled || r.stderr != "" {
+		t.Errorf("canceled picker: %d %q", r.code, r.stderr)
 	}
 }
 
