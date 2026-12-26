@@ -13,6 +13,7 @@ import (
 
 	"github.com/halkn/rpo/internal/github"
 	"github.com/halkn/rpo/internal/github/githubtest"
+	"github.com/halkn/rpo/internal/remote"
 	"github.com/halkn/rpo/internal/testutil"
 )
 
@@ -224,6 +225,57 @@ func TestRunReportsEveryFailure(t *testing.T) {
 	r.fail(&exitError{code: exitCanceled})
 	if r.code != exitCanceled || r.stderr != "" {
 		t.Errorf("canceled picker: %d %q", r.code, r.stderr)
+	}
+}
+
+// writerFunc lets a test act at the moment something is printed.
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(b []byte) (int, error) { return f(b) }
+
+// Ctrl-C reaches git and rpo alike. Whichever notices first, the repositories
+// not yet started are left alone.
+func TestInterruptStopsTheRemainingClones(t *testing.T) {
+	repos := []remote.Repo{
+		{Host: "github.com", Path: "a/1"},
+		{Host: "github.com", Path: "a/2"},
+		{Host: "github.com", Path: "a/3"},
+	}
+	cloneRepos := func(r *run, cancelOnPath bool) {
+		saved := commands
+		defer func() { commands = saved }()
+		commands = append(slices.Clone(saved), command{
+			name: "clone-all",
+			run: func(ctx context.Context, env Env, _ parsed) error {
+				ctx, cancel := context.WithCancel(ctx)
+				defer cancel()
+				out := env.Stdout
+				env.Stdout = writerFunc(func(b []byte) (int, error) {
+					if cancelOnPath {
+						cancel()
+					}
+					return out.Write(b)
+				})
+				return cloneAll(ctx, env, repos)
+			},
+		})
+		r.run("clone-all")
+	}
+
+	r := newRun(t)
+	cloneRepos(r, true)
+	if r.code != exitCanceled || r.stdout != r.root+"/github.com/a/1\n" || len(r.calls()) != 1 {
+		t.Errorf("between clones: %d %q %q %q", r.code, r.stdout, r.stderr, r.calls())
+	}
+
+	r = newRun(t)
+	r.log = testutil.Stub(t, map[string]string{"git": `case "$4" in
+  */a/1*) exit 128 ;;
+  */a/2*) kill -INT $$ ;;
+esac`})
+	cloneRepos(r, false)
+	if r.code != exitCanceled || r.stdout != "" || len(r.calls()) != 2 || !strings.Contains(r.stderr, "a/1: git clone failed") {
+		t.Errorf("during a clone: %d %q %q %q", r.code, r.stdout, r.stderr, r.calls())
 	}
 }
 

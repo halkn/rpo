@@ -15,7 +15,8 @@ import (
 var now = time.Now
 
 // exitCanceled is what fzf returns when it is left without a choice, so a
-// caller written for fzf treats a canceled picker the same way.
+// caller written for fzf treats a canceled picker the same way. It is also what
+// a shell reports for a command that Ctrl-C ended.
 const exitCanceled = 130
 
 // pickerTerminal is the terminal to draw the picker on. With none there is
@@ -132,15 +133,35 @@ func getInteractive(ctx context.Context, env Env, p parsed) error {
 		return runErr
 	}
 
-	var failed []error
+	var repos []remote.Repo
 	for _, key := range chosen {
-		r, ok := byKey[key]
-		if !ok {
-			continue
+		if r, ok := byKey[key]; ok {
+			repos = append(repos, r)
+		}
+	}
+	return cloneAll(ctx, env, repos)
+}
+
+// cloneAll clones each of repos, printing a path per line. A failure does not
+// stop the rest, but Ctrl-C does.
+func cloneAll(ctx context.Context, env Env, repos []remote.Repo) error {
+	var failed []error
+	interrupted := func() error {
+		return &exitError{code: exitCanceled, err: errors.Join(append(failed, errors.New("rpo get: interrupted"))...)}
+	}
+	for _, r := range repos {
+		if ctx.Err() != nil {
+			return interrupted()
 		}
 		dir, err := clone(env, r.Location(), false)
 		if err != nil {
-			failed = append(failed, fmt.Errorf("rpo get: %s: %w", key, err))
+			// The signal reaches git too, which can be gone before ctx is
+			// canceled.
+			ee, ok := errors.AsType[*exitError](err)
+			if ctx.Err() != nil || (ok && ee.code == exitCanceled) {
+				return interrupted()
+			}
+			failed = append(failed, fmt.Errorf("rpo get: %s: %w", r.Rel(), err))
 			continue
 		}
 		fmt.Fprintln(env.Stdout, dir)
