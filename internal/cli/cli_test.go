@@ -48,10 +48,11 @@ func newRun(t *testing.T) *run {
 			}
 			return ""
 		},
-		Home:           "/nonexistent",
-		GitHub:         func() (*github.Client, error) { return github.New(r.gh.Transport()) },
-		AzureAvailable: func() bool { return false },
-		Terminal:       func() (*os.File, error) { return nil, nil },
+		Home:             "/nonexistent",
+		GitHub:           func() (*github.Client, error) { return github.New(r.gh.Transport()) },
+		AzureAvailable:   func() bool { return false },
+		Terminal:         func() (*os.File, error) { return nil, nil },
+		StdoutIsTerminal: func() bool { return false },
 	}
 	return r
 }

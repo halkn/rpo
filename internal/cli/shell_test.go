@@ -1,0 +1,105 @@
+package cli
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/halkn/rpo/internal/testutil"
+)
+
+// TestMain lets the test binary stand in for rpo, so the shell scripts are run
+// against the real command.
+func TestMain(m *testing.M) {
+	if os.Getenv("RPO_TEST_AS_COMMAND") != "" {
+		os.Exit(Run(context.Background(), os.Args[1:], Env{
+			Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
+			Getenv:           os.Getenv,
+			AzureAvailable:   func() bool { return false },
+			Terminal:         func() (*os.File, error) { return nil, nil },
+			StdoutIsTerminal: func() bool { return false },
+		}))
+	}
+	os.Exit(m.Run())
+}
+
+// bash runs script with rpo on PATH and both scripts loaded, from the root.
+func bash(t *testing.T, script string) string {
+	t.Helper()
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash is not installed")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Resolved, because $PWD is compared and macOS's temporary directory is
+	// behind a symlink.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{
+		"github.com/halkn/rpo", "github.com/halkn/Rust", "github.com/halkn/dotfiles",
+		"dev.azure.com/org/My Project/repo", "dev.azure.com/org/odd/a`id`", "dev.azure.com/org/odd/it's",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, rel, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	testutil.Stub(t, map[string]string{"rpo": `RPO_TEST_AS_COMMAND=1 exec "$SELF" "$@"`})
+	cmd := exec.Command("bash", "--noprofile", "--norc", "-c",
+		`eval "$(command rpo init bash)"; eval "$(command rpo completion bash)"; cd "$REPO_ROOT"; `+script)
+	// Under -race every process otherwise sleeps a second as it exits.
+	cmd.Env = append(os.Environ(), "SELF="+self, "REPO_ROOT="+root, "GORACE=atexit_sleep_ms=0")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("bash: %v\n%s", err, out)
+	}
+	return strings.ReplaceAll(string(out), root, "<root>")
+}
+
+func TestInitBash(t *testing.T) {
+	cases := []struct{ script, want string }{
+		{`rpo cd dotfiles; pwd`, "<root>/github.com/halkn/dotfiles\n"},
+		{`rpo cd "My Project"; pwd`, "<root>/dev.azure.com/org/My Project/repo\n"},
+		{`rpo cd nope 2>/dev/null; echo $?; pwd`, "1\n<root>\n"},
+		{`rpo cd --help; echo $?; pwd`, "usage: rpo cd [<query>]\n0\n<root>\n"},
+		{`rpo root; pwd`, "<root>\n<root>\n"},
+		{`rpo nope 2>/dev/null; echo $?`, "1\n"},
+	}
+	for _, c := range cases {
+		if got := bash(t, c.script); got != c.want {
+			t.Errorf("%s: %q, want %q", c.script, got, c.want)
+		}
+	}
+}
+
+func TestCompletionBash(t *testing.T) {
+	cases := []struct{ words, want string }{
+		{`rpo cd dot`, "dotfiles\n"},
+		{`rpo cd org/My\\\ P`, `org/My\ Project/repo` + "\n"},
+		{`rpo cd \"org/My\ P`, "org/My Project/repo\n"},
+		{`rpo cd \'org/My\ P`, "org/My Project/repo\n"},
+		// Inserted as it is, a name must not end the quote or run as a command.
+		{`rpo cd org/odd/`, "org/odd/a\\`id\\`\norg/odd/it\\'s\n"},
+		{`rpo cd \"org/odd/`, "org/odd/it's\n"},
+		{`rpo cd \'org/odd/`, "org/odd/a`id`\n"},
+		// Readline cuts the word back to what the candidates share, so one that
+		// differs in case would take away what was typed.
+		{`rpo cd halkn/r`, "halkn/rpo\n"},
+		{`rpo cd halkn/ru`, "halkn/Rust\n"},
+		{`rpo cd nope`, ""},
+		{`rpo roo`, "root\n"},
+	}
+	for _, c := range cases {
+		script := `COMP_WORDS=(` + c.words + `); COMP_CWORD=$((${#COMP_WORDS[@]} - 1)); _rpo
+for c in "${COMPREPLY[@]}"; do printf '%s\n' "$c"; done`
+		if got := bash(t, script); got != c.want {
+			t.Errorf("%s: %q, want %q", c.words, got, c.want)
+		}
+	}
+}

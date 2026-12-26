@@ -101,7 +101,7 @@ func getInteractive(ctx context.Context, env Env, u string) error {
 		}
 	}()
 
-	chosen, runErr := selector.Run(ctx, tty, tty, items(initial), pending, updates)
+	chosen, runErr := selector.Run(ctx, tty, tty, selector.Options{Action: "clone", Multi: true}, items(initial), pending, updates)
 	cancel()
 	<-fetched
 
