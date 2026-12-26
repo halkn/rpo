@@ -25,14 +25,15 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	code := cli.Run(ctx, os.Args[1:], cli.Env{
-		Stdin:          os.Stdin,
-		Stdout:         os.Stdout,
-		Stderr:         os.Stderr,
-		Getenv:         os.Getenv,
-		Home:           home,
-		GitHub:         func() (*github.Client, error) { return github.New(nil) },
-		AzureAvailable: azure.Available,
-		Terminal:       terminal,
+		Stdin:            os.Stdin,
+		Stdout:           os.Stdout,
+		Stderr:           os.Stderr,
+		Getenv:           os.Getenv,
+		Home:             home,
+		GitHub:           func() (*github.Client, error) { return github.New(nil) },
+		AzureAvailable:   azure.Available,
+		Terminal:         terminal,
+		StdoutIsTerminal: func() bool { return term.IsTerminal(int(os.Stdout.Fd())) },
 	})
 	stop()
 	os.Exit(code)

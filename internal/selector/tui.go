@@ -26,6 +26,14 @@ type Update struct {
 	Err    error
 }
 
+// Options is what differs between the commands that open the picker.
+type Options struct {
+	// Action is what enter does, as shown in the key help.
+	Action string
+	// Multi lets tab mark several items.
+	Multi bool
+}
+
 type sourceState int
 
 const (
@@ -35,6 +43,7 @@ const (
 )
 
 type model struct {
+	opts     Options
 	state    *State
 	input    textinput.Model
 	sources  map[string]sourceState
@@ -87,11 +96,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.state.Move(1)
 			return m, nil
 		case "tab":
-			m.state.Toggle()
+			if m.opts.Multi {
+				m.state.Toggle()
+			}
 			m.state.Move(1)
 			return m, nil
 		case "shift+tab":
-			m.state.Toggle()
+			if m.opts.Multi {
+				m.state.Toggle()
+			}
 			m.state.Move(-1)
 			return m, nil
 		}
@@ -138,7 +151,11 @@ func (m *model) View() tea.View {
 		b.WriteString(faint.Render(ansi.Truncate(it.Detail, width, "…")))
 	}
 	b.WriteString("\n")
-	b.WriteString(faint.Render(ansi.Truncate("enter: clone  tab: mark  esc: cancel", width, "…")))
+	help := "enter: " + m.opts.Action
+	if m.opts.Multi {
+		help += "  tab: mark"
+	}
+	b.WriteString(faint.Render(ansi.Truncate(help+"  esc: cancel", width, "…")))
 
 	v := tea.NewView(b.String())
 	v.AltScreen = true
@@ -165,12 +182,12 @@ func (m *model) status() string {
 // the chosen paths, so `dir=$(rpo get)` captures only those. initial is what
 // is shown at once (from the cache); updates replace it source by source.
 // Every source in pending is shown as loading until its update arrives.
-func Run(ctx context.Context, in io.Reader, out io.Writer, initial []Item, pending []string, updates <-chan Update) ([]string, error) {
+func Run(ctx context.Context, in io.Reader, out io.Writer, opts Options, initial []Item, pending []string, updates <-chan Update) ([]string, error) {
 	ti := textinput.New()
 	ti.Prompt = "> "
 	ti.Placeholder = "filter"
 	ti.Focus()
-	m := &model{state: NewState(), input: ti, sources: map[string]sourceState{}}
+	m := &model{opts: opts, state: NewState(), input: ti, sources: map[string]sourceState{}}
 	bySource := map[string][]Item{}
 	for _, it := range initial {
 		bySource[it.Source] = append(bySource[it.Source], it)

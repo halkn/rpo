@@ -4,7 +4,7 @@
 // stdout carries only results (paths, names, reports) so that
 // `cd "$(rpo get ...)"` and `rpo list | ...` work; progress and git's own
 // chatter go to stderr. Given its arguments, no command asks anything; the
-// picker opens only for `get` with none, and only on a terminal.
+// picker opens only for `get` and `cd` with none, and only on a terminal.
 package cli
 
 import (
@@ -31,10 +31,15 @@ const usage = `usage: rpo <command> [<args>]
   get [-u] [<spec>]               clone it (with -u, update an existing one);
                                   with no <spec> on a terminal, pick from the
                                   repositories not cloned yet
+  cd [<query>]                    print the path of the clone <query> names; with
+                                  none on a terminal, pick one. The function
+                                  from init changes directory to it
   create [--public] <name>        create it on GitHub, clone it, configure it
   setup [--dry-run] [<owner>/<repo>]
                                   apply the GitHub-side settings
   setup --print-ruleset           print the ruleset those settings install
+  init bash                       print the function that makes cd change directory
+  completion bash                 print the completion script
 
 A <spec> is <owner>/<repo>, <host>/<path>, a clone URL, or a bare name
 resolved against your own GitHub account.
@@ -54,6 +59,9 @@ type Env struct {
 	// Terminal returns the terminal to draw the picker on, or nil when stdin
 	// or stderr is not one.
 	Terminal func() (*os.File, error)
+	// StdoutIsTerminal reports whether stdout is a terminal rather than
+	// something reading the result.
+	StdoutIsTerminal func() bool
 }
 
 // exitError carries a status other than 1, such as git's own.
@@ -113,10 +121,18 @@ func dispatch(ctx context.Context, args []string, env Env) error {
 		return cmdRemote(ctx, rest, env)
 	case "get":
 		return cmdGet(ctx, rest, env)
+	case "cd":
+		return cmdCd(ctx, rest, env)
 	case "create":
 		return cmdCreate(ctx, rest, env)
 	case "setup":
 		return cmdSetup(ctx, rest, env)
+	case "init":
+		return cmdScript(rest, env, "init", initScripts)
+	case "completion":
+		return cmdScript(rest, env, "completion", completionScripts)
+	case completeCommand:
+		return cmdComplete(rest, env)
 	case "-h", "--help", "help":
 		fmt.Fprint(env.Stdout, usage)
 		return nil
@@ -124,6 +140,15 @@ func dispatch(ctx context.Context, args []string, env Env) error {
 		return &usageError{err: fmt.Errorf("rpo: unknown subcommand: %s", cmd), usage: usage}
 	}
 }
+
+// The options of each command, shared by its parser and the completion.
+var (
+	listFlags   = []flag{{long: "full-path", short: 'p'}}
+	remoteFlags = []flag{{long: "missing"}, {long: "all"}, {long: "source", takesValue: true}}
+	getFlags    = []flag{{long: "update", short: 'u'}}
+	createFlags = []flag{{long: "public"}, {long: "private"}}
+	setupFlags  = []flag{{long: "dry-run"}, {long: "print-ruleset"}}
+)
 
 func (e Env) root() string { return layout.Root(e.Getenv, e.Home) }
 
@@ -155,7 +180,7 @@ func cmdRoot(args []string, env Env) error {
 
 func cmdList(args []string, env Env) error {
 	const u = "usage: rpo list [--full-path] [<query>]"
-	p, ok, err := parseOrUsage(env, "rpo list", u, args, []flag{{long: "full-path", short: 'p'}})
+	p, ok, err := parseOrUsage(env, "rpo list", u, args, listFlags)
 	if !ok {
 		return err
 	}
@@ -236,7 +261,7 @@ func clone(env Env, loc layout.Location, update bool) (string, error) {
 
 func cmdGet(ctx context.Context, args []string, env Env) error {
 	const u = "usage: rpo get [-u] [<spec>]"
-	p, ok, err := parseOrUsage(env, "rpo get", u, args, []flag{{long: "update", short: 'u'}})
+	p, ok, err := parseOrUsage(env, "rpo get", u, args, getFlags)
 	if !ok {
 		return err
 	}
@@ -273,7 +298,7 @@ func cmdGet(ctx context.Context, args []string, env Env) error {
 
 func cmdCreate(ctx context.Context, args []string, env Env) error {
 	const u = "usage: rpo create [--public] <name>"
-	p, ok, err := parseOrUsage(env, "rpo create", u, args, []flag{{long: "public"}, {long: "private"}})
+	p, ok, err := parseOrUsage(env, "rpo create", u, args, createFlags)
 	if !ok {
 		return err
 	}
@@ -354,7 +379,7 @@ func cmdCreate(ctx context.Context, args []string, env Env) error {
 
 func cmdSetup(ctx context.Context, args []string, env Env) error {
 	const u = "usage: rpo setup [--dry-run] [<owner>/<repo>] | rpo setup --print-ruleset"
-	p, ok, err := parseOrUsage(env, "rpo setup", u, args, []flag{{long: "dry-run"}, {long: "print-ruleset"}})
+	p, ok, err := parseOrUsage(env, "rpo setup", u, args, setupFlags)
 	if !ok {
 		return err
 	}
@@ -432,9 +457,7 @@ func sources(env Env, only string) ([]remote.Source, error) {
 
 func cmdRemote(ctx context.Context, args []string, env Env) error {
 	const u = "usage: rpo remote [--missing] [--all] [--source github|azure]"
-	p, ok, err := parseOrUsage(env, "rpo remote", u, args, []flag{
-		{long: "missing"}, {long: "all"}, {long: "source", takesValue: true},
-	})
+	p, ok, err := parseOrUsage(env, "rpo remote", u, args, remoteFlags)
 	if !ok {
 		return err
 	}
