@@ -264,31 +264,32 @@ func (f *Finder) readDir(dir string) []os.DirEntry {
 // `get Halkn/Rpo` would clone a second copy on Linux only, and `remote
 // --missing` would answer differently per OS. Each level is read rather than
 // stat'ed, since on macOS a stat of the spec's own spelling succeeds and would
-// hand that spelling back.
+// hand that spelling back. Where several directories match, the spec's own
+// spelling goes first, but one that leads to no clone does not hide another
+// that does.
 func (f *Finder) Find(l Location) (string, bool) {
-	dir := f.root
-	for _, seg := range append([]string{l.Host}, strings.Split(l.Path, "/")...) {
-		exact, fold := false, ""
-		for _, e := range f.readDir(dir) {
-			switch {
-			case e.Name() == seg:
-				exact = true
-			case fold == "" && e.IsDir() && strings.EqualFold(e.Name(), seg):
-				fold = e.Name()
-			}
-		}
-		if exact {
-			if fi, err := os.Stat(filepath.Join(dir, seg)); err == nil && fi.IsDir() {
-				dir = filepath.Join(dir, seg)
-				continue
-			}
-		}
-		if fold == "" {
-			return "", false
-		}
-		dir = filepath.Join(dir, fold)
+	return f.find(f.root, append([]string{l.Host}, strings.Split(l.Path, "/")...))
+}
+
+func (f *Finder) find(dir string, segs []string) (string, bool) {
+	if len(segs) == 0 {
+		return dir, IsCloned(dir)
 	}
-	return dir, IsCloned(dir)
+	var names []string
+	for _, e := range f.readDir(dir) {
+		switch {
+		case e.Name() == segs[0]:
+			names = append([]string{e.Name()}, names...)
+		case strings.EqualFold(e.Name(), segs[0]):
+			names = append(names, e.Name())
+		}
+	}
+	for _, name := range names {
+		if found, ok := f.find(filepath.Join(dir, name), segs[1:]); ok {
+			return found, true
+		}
+	}
+	return "", false
 }
 
 // IsCloned is the test both `list` and `get` use: the .git is what says a clone

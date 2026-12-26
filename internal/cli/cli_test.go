@@ -485,6 +485,32 @@ func TestGetFindsACloneDifferingInCase(t *testing.T) {
 	}
 }
 
+// The same holds when that clone is a symlink, but not when the link is dead.
+func TestSymlinkedCloneDifferingInCase(t *testing.T) {
+	r := newRun(t)
+	r.mkdir("github.com/halkn")
+	clone := t.TempDir()
+	if err := os.Mkdir(filepath.Join(clone, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, target := range map[string]string{"Rpo": clone, "Dead": filepath.Join(clone, "nowhere")} {
+		if err := os.Symlink(target, filepath.Join(r.root, "github.com/halkn", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.run("get", "halkn/rpo")
+	if r.stdout != r.root+"/github.com/halkn/Rpo\n" || len(r.calls()) != 0 {
+		t.Errorf("get: %q %q", r.stdout, r.calls())
+	}
+	r.gh.On("GET user/repos?affiliation=owner&per_page=100&page=1", 200, `[
+		{"clone_url":"https://github.com/halkn/rpo.git"},
+		{"clone_url":"https://github.com/halkn/dead.git"}]`)
+	r.run("remote", "--missing")
+	if r.stdout != "github.com/halkn/dead\n" {
+		t.Errorf("remote --missing = %q %s", r.stdout, r.stderr)
+	}
+}
+
 func TestGetRefusesRemoteHelpers(t *testing.T) {
 	for _, spec := range []string{"ext::sh -c touch% /tmp/pwned", "file:///etc/x/y", "fd::17/x"} {
 		r := newRun(t).run("get", spec)

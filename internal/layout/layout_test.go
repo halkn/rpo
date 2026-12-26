@@ -163,3 +163,49 @@ func TestList(t *testing.T) {
 		t.Errorf("List(missing root) = %q, %v", got, err)
 	}
 }
+
+// Only a case-sensitive file system holds these side by side, so this runs on
+// Linux and not on a stock macOS.
+func TestFindPassesOverDirectoriesWithoutAClone(t *testing.T) {
+	probe := t.TempDir()
+	if err := os.Mkdir(filepath.Join(probe, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(probe, "A")); err == nil {
+		t.Skip("the file system is case-insensitive")
+	}
+	cases := []struct {
+		name        string
+		dirs, links []string
+		want        string
+	}{
+		{"a link sorting first", []string{"halkn/Rpo/.git"}, []string{"halkn/RPO"}, "halkn/Rpo"},
+		{"the spec's own spelling", []string{"halkn/rpo", "halkn/Rpo/.git"}, nil, "halkn/Rpo"},
+		{"an owner", []string{"HALKN", "Halkn/rpo/.git", "halkn"}, nil, "Halkn/rpo"},
+		{"an owner that is a link", []string{"halkn/rpo/.git"}, []string{"Halkn"}, "halkn/rpo"},
+		{"two clones", []string{"halkn/RPO/.git", "halkn/rpo/.git"}, nil, "halkn/rpo"},
+		{"no clone", []string{"halkn/RPO", "halkn/Rpo"}, nil, ""},
+	}
+	for _, c := range cases {
+		root, empty := t.TempDir(), t.TempDir()
+		host := filepath.Join(root, GitHubHost)
+		for _, d := range c.dirs {
+			if err := os.MkdirAll(filepath.Join(host, d), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, l := range c.links {
+			if err := os.Symlink(empty, filepath.Join(host, l)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := ""
+		if c.want != "" {
+			want = filepath.Join(host, c.want)
+		}
+		got, ok := NewFinder(root).Find(Location{Host: GitHubHost, Path: "halkn/rpo"})
+		if got != want || ok != (want != "") {
+			t.Errorf("%s: Find = %q %v, want %q", c.name, got, ok, want)
+		}
+	}
+}
