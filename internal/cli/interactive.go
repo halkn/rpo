@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -16,6 +17,28 @@ var now = time.Now
 // exitCanceled is what fzf returns when it is left without a choice, so a
 // caller written for fzf treats a canceled picker the same way.
 const exitCanceled = 130
+
+// pickerTerminal is the terminal to draw the picker on. With none there is
+// nothing to pick on, and the command's usage is the error.
+func pickerTerminal(env Env, p parsed) (*os.File, error) {
+	tty, err := env.Terminal()
+	if err != nil {
+		return nil, err
+	}
+	if tty == nil {
+		return nil, p.misuse(nil)
+	}
+	return tty, nil
+}
+
+// pick runs the picker, giving a canceled one its exit status.
+func pick(ctx context.Context, tty *os.File, opts selector.Options, initial []selector.Item, pending []string, updates <-chan selector.Update) ([]string, error) {
+	chosen, err := selector.Run(ctx, tty, tty, opts, initial, pending, updates)
+	if errors.Is(err, selector.ErrCanceled) {
+		return nil, &exitError{code: exitCanceled}
+	}
+	return chosen, err
+}
 
 func items(repos []remote.Repo) []selector.Item {
 	out := make([]selector.Item, len(repos))
@@ -39,13 +62,10 @@ func items(repos []remote.Repo) []selector.Item {
 
 // getInteractive is `get` with no spec: pick from the repositories that have
 // no clone yet, clone each one chosen, and print a path per line.
-func getInteractive(ctx context.Context, env Env, u string) error {
-	tty, err := env.Terminal()
+func getInteractive(ctx context.Context, env Env, p parsed) error {
+	tty, err := pickerTerminal(env, p)
 	if err != nil {
 		return err
-	}
-	if tty == nil {
-		return &usageError{usage: u + "\n"}
 	}
 	defer func() { _ = tty.Close() }()
 
@@ -101,15 +121,12 @@ func getInteractive(ctx context.Context, env Env, u string) error {
 		}
 	}()
 
-	chosen, runErr := selector.Run(ctx, tty, tty, selector.Options{Action: "clone", Multi: true}, items(initial), pending, updates)
+	chosen, runErr := pick(ctx, tty, selector.Options{Action: "clone", Multi: true}, items(initial), pending, updates)
 	cancel()
 	<-fetched
 
 	if err := recordResults(env, "rpo get", cache, cachePath, results); err != nil {
 		fmt.Fprintln(env.Stderr, err)
-	}
-	if errors.Is(runErr, selector.ErrCanceled) {
-		return &exitError{code: exitCanceled}
 	}
 	if runErr != nil {
 		return runErr

@@ -152,7 +152,7 @@ func TestCompletionCoversEveryCommand(t *testing.T) {
 			inUsage[strings.Fields(line)[0]] = true
 		}
 	}
-	for _, c := range completions {
+	for _, c := range commands {
 		if r.run(c.name, "--help"); r.code != 0 {
 			t.Errorf("%s is completed but is not a command: %s", c.name, r.stderr)
 		}

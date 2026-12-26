@@ -124,11 +124,12 @@ func Visible(repos []Repo, all bool) []Repo {
 
 // Missing keeps the repositories with no clone under root. Decided on the file
 // system each time and never cached, and by the directory the repository would
-// land in (layout.Location.Find) rather than by comparing the two listings.
+// land in (layout.Finder) rather than by comparing the two listings.
 func Missing(repos []Repo, root string) []Repo {
 	var out []Repo
+	finder := layout.NewFinder(root)
 	for _, r := range repos {
-		if _, ok := r.Location().Find(root); !ok {
+		if _, ok := finder.Find(r.Location()); !ok {
 			out = append(out, r)
 		}
 	}

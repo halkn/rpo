@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -13,18 +12,13 @@ import (
 
 // cmdCd prints the path of one clone. Changing directory is left to the shell
 // function from `rpo init`, since a child process cannot do it.
-func cmdCd(ctx context.Context, args []string, env Env) error {
-	const u = "usage: rpo cd [<query>]"
-	p, ok, err := parseOrUsage(env, "rpo cd", u, args, nil)
-	if !ok {
-		return err
-	}
-	query, given, err := p.operand("rpo cd", "query")
+func cmdCd(ctx context.Context, env Env, p parsed) error {
+	query, given, err := p.operand("query")
 	if err != nil {
 		return err
 	}
 	if given && query == "" {
-		return &usageError{usage: u + "\n"}
+		return p.misuse(nil)
 	}
 	root := env.root()
 	rels, err := layout.List(root, "")
@@ -35,7 +29,7 @@ func cmdCd(ctx context.Context, args []string, env Env) error {
 	if given {
 		rel, err = oneClone(rels, query)
 	} else {
-		rel, err = pickClone(ctx, env, rels, u)
+		rel, err = pickClone(ctx, env, p, rels)
 	}
 	if err != nil {
 		return err
@@ -91,13 +85,10 @@ func matchClones(rels []string, query string) []string {
 	return nil
 }
 
-func pickClone(ctx context.Context, env Env, rels []string, u string) (string, error) {
-	tty, err := env.Terminal()
+func pickClone(ctx context.Context, env Env, p parsed, rels []string) (string, error) {
+	tty, err := pickerTerminal(env, p)
 	if err != nil {
 		return "", err
-	}
-	if tty == nil {
-		return "", &usageError{usage: u + "\n"}
 	}
 	defer func() { _ = tty.Close() }()
 	if len(rels) == 0 {
@@ -111,10 +102,7 @@ func pickClone(ctx context.Context, env Env, rels []string, u string) (string, e
 	}
 	updates := make(chan selector.Update)
 	close(updates)
-	chosen, err := selector.Run(ctx, tty, tty, selector.Options{Action: "cd"}, its, nil, updates)
-	if errors.Is(err, selector.ErrCanceled) {
-		return "", &exitError{code: exitCanceled}
-	}
+	chosen, err := pick(ctx, tty, selector.Options{Action: "cd"}, its, nil, updates)
 	if err != nil {
 		return "", err
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -23,52 +24,34 @@ var (
 	completionScripts = map[string]string{"bash": completionBash}
 )
 
-// cmdScript is `init` and `completion`: print the script for the named shell.
-func cmdScript(args []string, env Env, name string, scripts map[string]string) error {
-	cmd := "rpo " + name
-	u := "usage: " + cmd + " " + strings.Join(slices.Sorted(maps.Keys(scripts)), "|")
-	p, ok, err := parseOrUsage(env, cmd, u, args, nil)
-	if !ok {
-		return err
+// scriptCommand is `init` and `completion`: print the script for the named shell.
+func scriptCommand(name string, scripts map[string]string) command {
+	shells := slices.Sorted(maps.Keys(scripts))
+	return command{
+		name:     name,
+		usage:    "usage: rpo " + name + " " + strings.Join(shells, "|"),
+		operands: func(Env, []string) []string { return shells },
+		run: func(_ context.Context, env Env, p parsed) error {
+			shell, given, err := p.operand("shell")
+			if err != nil {
+				return err
+			}
+			if !given {
+				return p.misuse(nil)
+			}
+			script, ok := scripts[shell]
+			if !ok {
+				return p.misuse(p.errorf("unsupported shell: %q", shell))
+			}
+			fmt.Fprint(env.Stdout, script)
+			return nil
+		},
 	}
-	shell, given, err := p.operand(cmd, "shell")
-	if err != nil {
-		return err
-	}
-	if !given {
-		return &usageError{usage: u + "\n"}
-	}
-	script, ok := scripts[shell]
-	if !ok {
-		return &usageError{err: fmt.Errorf("%s: unsupported shell: %q", cmd, shell), usage: u + "\n"}
-	}
-	fmt.Fprint(env.Stdout, script)
-	return nil
 }
 
 // completeCommand is what the completion script calls. It is left out of the
 // usage: its output is for the script, not for people.
 const completeCommand = "__complete"
-
-type completion struct {
-	name  string
-	flags []flag
-	// operand lists what the command's operand can be, or is nil when there is
-	// nothing to offer.
-	operand func(env Env, words []string) []string
-}
-
-var completions = []completion{
-	{name: "root"},
-	{name: "list", flags: listFlags, operand: cloneNames},
-	{name: "remote", flags: remoteFlags},
-	{name: "get", flags: getFlags, operand: getNames},
-	{name: "cd", operand: cloneNames},
-	{name: "create", flags: createFlags},
-	{name: "setup", flags: setupFlags, operand: setupNames},
-	{name: "init", operand: shells(initScripts)},
-	{name: "completion", operand: shells(completionScripts)},
-}
 
 // cmdComplete prints the candidates for the last of words, which are those
 // after `rpo` up to the cursor. It runs on every Tab, so it reads only the
@@ -86,16 +69,16 @@ func cmdComplete(words []string, env Env) error {
 func candidates(before []string, cur string, env Env) []string {
 	var all []string
 	if len(before) == 0 {
-		for _, c := range completions {
+		for _, c := range commands {
 			all = append(all, c.name)
 		}
 		return withPrefix(all, cur)
 	}
-	i := slices.IndexFunc(completions, func(c completion) bool { return c.name == before[0] })
-	if i < 0 {
+	c, ok := findCommand(before[0])
+	if !ok {
 		return nil
 	}
-	c, words := completions[i], before[1:]
+	words := before[1:]
 	switch {
 	case len(words) > 0 && words[len(words)-1] == "--source" && c.name == "remote":
 		all = []string{remote.Azure, remote.GitHub}
@@ -104,8 +87,8 @@ func candidates(before []string, cur string, env Env) []string {
 			all = append(all, "--"+f.long)
 		}
 		all = append(all, "--help")
-	case c.operand != nil && !slices.ContainsFunc(words, func(w string) bool { return !strings.HasPrefix(w, "-") }):
-		all = c.operand(env, words)
+	case c.operands != nil && !slices.ContainsFunc(words, func(w string) bool { return !strings.HasPrefix(w, "-") }):
+		all = c.operands(env, words)
 		// Before anything is typed, the short and the long name of the same
 		// repository would only double the list.
 		if cur == "" {
@@ -147,10 +130,6 @@ func shortest(names []string) []string {
 		_, rest, ok := strings.Cut(n, "/")
 		return ok && have[rest]
 	})
-}
-
-func shells(scripts map[string]string) func(Env, []string) []string {
-	return func(Env, []string) []string { return slices.Sorted(maps.Keys(scripts)) }
 }
 
 func clones(env Env) []string {
