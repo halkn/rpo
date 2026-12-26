@@ -78,4 +78,4 @@ Go の版は `go.mod` の `toolchain`、goreleaser の版は `tools.mod`、golan
 
 Go の版を上げたときは `go fix ./...` を流す。CI では走らせない。
 
-設計の基準は [docs/design.md](docs/design.md)。
+検査にできない方針と、採らなかった選択肢は [docs/design.md](docs/design.md)。
