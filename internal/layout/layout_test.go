@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -154,5 +155,49 @@ func TestList(t *testing.T) {
 
 	if got, err := List(filepath.Join(root, "nowhere")); err != nil || got != nil {
 		t.Errorf("List(missing root) = %q, %v", got, err)
+	}
+}
+
+// Whatever get finds through a link, list and cd have to find too.
+func TestListFollowsSymlinks(t *testing.T) {
+	root, other := t.TempDir(), t.TempDir()
+	for _, d := range []string{
+		filepath.Join(root, "github.com/me/real/.git"),
+		filepath.Join(root, "dev.azure.com/org"),
+		filepath.Join(other, "owner/rpo/.git"),
+		filepath.Join(other, "project/repo/.git"),
+		filepath.Join(other, "clone/.git"),
+	} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{
+		"github.com/halkn":          filepath.Join(other, "owner"),
+		"dev.azure.com/org/project": filepath.Join(other, "project"),
+		"github.com/me/linked":      filepath.Join(other, "clone"),
+		"github.com/dead":           filepath.Join(other, "nowhere"),
+		"github.com/file":           filepath.Join(other, "clone/.git/HEAD"),
+		"github.com/me/loop":        root,
+		"github.com/.hidden":        filepath.Join(other, "owner"),
+	} {
+		if err := os.Symlink(target, filepath.Join(root, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(other, "clone/.git/HEAD"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"dev.azure.com/org/project/repo", "github.com/halkn/rpo", "github.com/me/linked", "github.com/me/real"}
+	got, err := List(root)
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("List = %q, %v, want %q", got, err, want)
+	}
+	for _, rel := range got {
+		host, path, _ := strings.Cut(rel, "/")
+		if _, ok := NewFinder(root).Find(Location{Host: host, Path: path}); !ok {
+			t.Errorf("List has %s, but Find does not", rel)
+		}
 	}
 }
