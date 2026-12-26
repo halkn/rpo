@@ -93,7 +93,12 @@ func TestParseRefusesUnsafe(t *testing.T) {
 		"./x:y", // a local path, not an scp-like remote
 		"https://github.com/halkn",
 		`github.com/halkn\..\x/y`,
+		"..:a/b",
+		".:a/b",
+		`h\..:a/b`,
+		"https://github.com/a//b",
 		"ext::sh -c touch% /tmp/x",
+		"ftp://github.com/a/b",
 		"file:///etc/x/y",
 	} {
 		if loc, err := Parse(spec); err == nil {
