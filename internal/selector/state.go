@@ -6,25 +6,14 @@ package selector
 import (
 	"sort"
 
-	"github.com/sahilm/fuzzy"
+	"github.com/halkn/rpo/internal/fuzzy"
 )
 
 type Item struct {
 	Source string
-	// Key identifies the item and is what is shown.
-	Key string
-	// Match is what the query is matched against, when it should be narrower
-	// than Key: the host prefix every item shares would otherwise match most
-	// short queries.
-	Match  string
+	// Key is the <host>/<path> that identifies the item and is shown.
+	Key    string
 	Detail string
-}
-
-func (it Item) matchText() string {
-	if it.Match != "" {
-		return it.Match
-	}
-	return it.Key
 }
 
 type State struct {
@@ -82,20 +71,11 @@ func (s *State) SetQuery(q string) {
 // refilter keeps the listing order for an empty query and the matcher's rank
 // otherwise.
 func (s *State) refilter() {
-	s.matches = s.matches[:0]
-	if s.query == "" {
-		for i := range s.items {
-			s.matches = append(s.matches, i)
-		}
-	} else {
-		keys := make([]string, len(s.items))
-		for i, it := range s.items {
-			keys[i] = it.matchText()
-		}
-		for _, m := range fuzzy.Find(s.query, keys) {
-			s.matches = append(s.matches, m.Index)
-		}
+	keys := make([]string, len(s.items))
+	for i, it := range s.items {
+		keys[i] = it.Key
 	}
+	s.matches = fuzzy.Rank(s.query, keys)
 	s.cursor = min(s.cursor, max(len(s.matches)-1, 0))
 }
 

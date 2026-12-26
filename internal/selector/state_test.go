@@ -85,8 +85,8 @@ func TestRefreshKeepsCursorAndMarks(t *testing.T) {
 func TestQueryMatchesThePathNotTheHost(t *testing.T) {
 	s := NewState()
 	s.SetSource("github", []Item{
-		{Key: "github.com/h/alpha", Match: "h/alpha"},
-		{Key: "github.com/h/gamma", Match: "h/gamma"},
+		{Key: "github.com/h/alpha"},
+		{Key: "github.com/h/gamma"},
 	})
 	s.SetQuery("ga")
 	if got := keys(s.Matches()); !slices.Equal(got, []string{"github.com/h/gamma"}) {

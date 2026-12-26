@@ -21,7 +21,7 @@ func cmdCd(ctx context.Context, env Env, p parsed) error {
 		return p.misuse(nil)
 	}
 	root := env.root()
-	rels, err := layout.List(root, "")
+	rels, err := layout.List(root)
 	if err != nil {
 		return err
 	}
@@ -97,8 +97,7 @@ func pickClone(ctx context.Context, env Env, p parsed, rels []string) (string, e
 
 	its := make([]selector.Item, len(rels))
 	for i, rel := range rels {
-		_, path, _ := strings.Cut(rel, "/")
-		its[i] = selector.Item{Source: "local", Key: rel, Match: path}
+		its[i] = selector.Item{Source: "local", Key: rel}
 	}
 	updates := make(chan selector.Update)
 	close(updates)

@@ -142,25 +142,12 @@ func TestList(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cases := []struct {
-		query string
-		want  []string
-	}{
-		{"", []string{"dev.azure.com/org/project/repo", "github.com/halkn/dotfiles", "github.com/halkn/git-fz", "github.com/halkn/wt"}},
-		{"dotfiles", []string{"github.com/halkn/dotfiles"}},
-		{"nothing-here", nil},
-	}
-	for _, c := range cases {
-		got, err := List(root, c.query)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !slices.Equal(got, c.want) {
-			t.Errorf("List(%q) = %q, want %q", c.query, got, c.want)
-		}
+	want := []string{"dev.azure.com/org/project/repo", "github.com/halkn/dotfiles", "github.com/halkn/git-fz", "github.com/halkn/wt"}
+	if got, err := List(root); err != nil || !slices.Equal(got, want) {
+		t.Errorf("List = %q, %v, want %q", got, err, want)
 	}
 
-	if got, err := List(filepath.Join(root, "nowhere"), ""); err != nil || got != nil {
+	if got, err := List(filepath.Join(root, "nowhere")); err != nil || got != nil {
 		t.Errorf("List(missing root) = %q, %v", got, err)
 	}
 }

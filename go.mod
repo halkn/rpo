@@ -10,7 +10,6 @@ require (
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/cli/go-gh/v2 v2.17.1
-	github.com/sahilm/fuzzy v0.1.3
 	golang.org/x/term v0.48.0
 )
 

@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/halkn/rpo/internal/fuzzy"
 	"github.com/halkn/rpo/internal/github"
 	"github.com/halkn/rpo/internal/layout"
 	"github.com/halkn/rpo/internal/remote"
@@ -26,7 +27,8 @@ import (
 const usage = `usage: rpo <command> [<args>]
 
   root                            print $REPO_ROOT
-  list [--full-path] [<query>]    the clones under it, one per line
+  list [--full-path] [<query>]    the clones under it, one per line; with a
+                                  <query>, those it matches as in fzf, best first
   remote [--missing] [--all] [--source github|azure]
                                   your repositories on GitHub and Azure DevOps
   get [-u] [<spec>]               clone it (with -u, update an existing one);
@@ -211,11 +213,12 @@ func cmdList(_ context.Context, env Env, p parsed) error {
 		return err
 	}
 	root := env.root()
-	rels, err := layout.List(root, query)
+	rels, err := layout.List(root)
 	if err != nil {
 		return err
 	}
-	for _, rel := range rels {
+	for _, i := range fuzzy.Rank(query, rels) {
+		rel := rels[i]
 		if p.has("full-path") {
 			fmt.Fprintln(env.Stdout, filepath.Join(root, rel))
 		} else {
