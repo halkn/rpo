@@ -55,7 +55,7 @@ func items(repos []remote.Repo) []selector.Item {
 		if r.Description != "" {
 			detail = append(detail, r.Description)
 		}
-		out[i] = selector.Item{Source: r.Source, Key: r.Rel(), Match: r.Path, Detail: strings.Join(detail, " · ")}
+		out[i] = selector.Item{Source: r.Source, Key: r.Rel(), Detail: strings.Join(detail, " · ")}
 	}
 	return out
 }

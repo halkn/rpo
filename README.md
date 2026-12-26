@@ -12,7 +12,7 @@ $REPO_ROOT/dev.azure.com/<org>/<project>/<repo>
 | コマンド | stdout |
 | --- | --- |
 | `rpo root` | `$REPO_ROOT`（未設定なら `~/repos`） |
-| `rpo list [--full-path] [<query>]` | clone の一覧。`<query>` は部分一致 |
+| `rpo list [--full-path] [<query>]` | clone の一覧。`<query>` を渡すと、[一致するもの](#絞り込み)だけを近い順に出す |
 | `rpo remote [--missing] [--all] [--source github\|azure]` | 自分のリモートリポジトリの一覧。`--missing` で未 clone だけ、`--all` で archived とフォークも含める |
 | `rpo get [-u] <spec>` | clone 先のパス。clone 済みなら clone せずにパスだけ出す。`-u` は `git pull --ff-only` も行う |
 | `rpo get` | 端末上でだけ、未 clone のリポジトリを選ぶ画面を開く。選んだものを clone し、パスを 1 行ずつ出す |
@@ -26,6 +26,21 @@ $REPO_ROOT/dev.azure.com/<org>/<project>/<repo>
 `<spec>` は `<owner>/<repo>`、`<host>/<path>`、clone URL（https・ssh・scp 形式）、自分のアカウントのリポジトリ名のどれか。
 
 選ぶ画面のキーは、入力で絞り込み、`↑`/`↓`（`ctrl+p`/`ctrl+n`）で移動、`tab` で複数選択（`get` だけ）、`enter` で決定、`esc` で中止（終了コード 130）。
+
+### 絞り込み
+
+`rpo list <query>` と選ぶ画面は、fzf と同じ規則で絞り込み、近いものから順に並べる。対象は host を除いたパス。
+
+| 入力 | 一致するもの |
+| --- | --- |
+| `dtf` | 文字がこの順に現れる（`dotfiles`） |
+| `rpo halkn` | 全ての語に一致する。順序は問わない |
+| `'rpo` / `'rpo'` | `rpo` をそのまま含む / 語として含む |
+| `^halkn` / `rpo$` | `halkn` で始まる / `rpo` で終わる |
+| `!old` | `old` を含まない |
+| `github.com` / `github.com/halkn` | host から始まる名前。`.` を含む語だけ |
+
+大文字を含む語は大文字小文字を区別する。
 
 ## 前提
 

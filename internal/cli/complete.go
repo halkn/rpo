@@ -133,7 +133,7 @@ func shortest(names []string) []string {
 }
 
 func clones(env Env) []string {
-	rels, err := layout.List(env.root(), "")
+	rels, err := layout.List(env.root())
 	if err != nil {
 		return nil
 	}

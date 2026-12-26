@@ -263,7 +263,7 @@ func IsCloned(dir string) bool {
 // per candidate. A directory starting with a dot is listed when it is a clone
 // (.github) but not searched for more. The order is bytewise so it does not
 // depend on the locale.
-func List(root, query string) ([]string, error) {
+func List(root string) ([]string, error) {
 	var rels []string
 	var walk func(rel string, depth int) error
 	walk = func(rel string, depth int) error {
@@ -284,9 +284,7 @@ func List(root, query string) ([]string, error) {
 			if depth+1 >= 3 && IsCloned(filepath.Join(root, child)) {
 				// A clone's own subdirectories are its contents, not more
 				// clones.
-				if strings.Contains(child, query) {
-					rels = append(rels, child)
-				}
+				rels = append(rels, child)
 				continue
 			}
 			// Checked after IsCloned: a clone can be a symlink or be named

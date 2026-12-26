@@ -100,6 +100,14 @@ func TestList(t *testing.T) {
 	if r.stdout != r.root+"/github.com/halkn/dotfiles\n" {
 		t.Errorf("list --full-path = %q", r.stdout)
 	}
+	r.mkdir("github.com/dotorg/a/.git")
+	r.run("list", "dot")
+	if r.stdout != "github.com/halkn/dotfiles\ngithub.com/dotorg/a\n" {
+		t.Errorf("list ranked = %q", r.stdout)
+	}
+	if r.run("list", "zzz"); r.code != 0 || r.stdout != "" {
+		t.Errorf("list with no match: %d %q", r.code, r.stdout)
+	}
 }
 
 func TestGetClonesWhereTheSpecSays(t *testing.T) {
