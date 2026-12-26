@@ -63,9 +63,10 @@ func IsQualified(spec string) bool {
 
 // Parse reads a qualified spec: <owner>/<repo>, <host>/<path>, a URL, or the
 // scp-like form git accepts. A URL or scp-like spec is cloned from as given,
-// so an ssh remote stays ssh rather than being rewritten to https. The
-// <host>/<path> form is read unescaped, the way `remote` prints it, and is
-// escaped when the clone URL is built from it.
+// so an ssh remote stays ssh rather than being rewritten to https. Names are
+// unescaped in every form, as ghq does, so that My%20Project and "My Project"
+// land in one place; the forms with no URL of their own are escaped again when
+// the clone URL is built.
 func Parse(spec string) (Location, error) {
 	// A trailing slash would otherwise make <owner>/<repo>/ look like the
 	// three-segment form and drop the host.
@@ -91,8 +92,9 @@ func Parse(spec string) (Location, error) {
 		if i := strings.LastIndex(before, "@"); i >= 0 {
 			before = before[i+1:]
 		}
-		host, path, clone = before, after, s
+		host, path, clone = before, unescape(after), s
 	default:
+		s = unescape(s)
 		segs := strings.Split(s, "/")
 		switch {
 		case len(segs) == 2:
@@ -121,6 +123,15 @@ func Parse(spec string) (Location, error) {
 // allowedSchemes are the transports a hosting service hands out. Anything else
 // (file, ext, a remote helper) is not a repository this layout can name.
 var allowedSchemes = map[string]bool{"https": true, "http": true, "ssh": true, "git": true}
+
+// unescape leaves s as it is when it is not validly escaped: `remote` prints
+// names unescaped, and one with a plain % in it still has to work in `get`.
+func unescape(s string) string {
+	if u, err := url.PathUnescape(s); err == nil {
+		return u
+	}
+	return s
+}
 
 func httpsURL(host string, segs []string) string {
 	escaped := make([]string, len(segs))

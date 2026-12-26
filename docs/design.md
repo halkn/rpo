@@ -17,7 +17,8 @@ rpo の振る舞いを変えるときに守る基準と、採らなかった選�
 - spec から作る置き場所が root の外に出ないよう、host の区切り文字と、パスの空の要素・`.`・`..` を拒否する
 - clone URL の scheme は https・http・ssh・git に限り、git の remote helper（`ext::` など `::` を含む形）は拒否する。`git clone` には `--` を付ける
 - host は小文字にそろえる。owner 以下は大文字小文字を保ち、既存の clone は大文字小文字だけが違うディレクトリでも同じリポジトリとみなす（`Location.Find`）。owner 以下まで小文字にすると既存の clone の置き場所が変わるため。macOS と Linux で `get` と `remote --missing` の答えをそろえるために、こうしている
-- `<host>/<path>` の形の spec はエスケープしていない名前として読み、clone URL を作るときに各要素をエスケープする（`remote` の出力をそのまま `get` に渡せるように）
+- 空白などを含む名前は、spec のどの形でもエスケープを戻して置く（`My%20Project` は `My Project`）。ghq と同じで、https・ssh・scp 形式・`<host>/<path>` のどれで渡しても同じ場所になる
+- `<host>/<path>` と `<owner>/<repo>` の形は、clone URL を作るときに各要素をエスケープし直す。エスケープとして読めない `%` は名前の一部として扱う（ghq はエラーにする）。`remote` はエスケープを戻した名前を出し、それを `get` に渡せるようにするため。`%20` のような並びを文字どおり含む名前だけは、この形では渡せない
 - Azure DevOps の旧 URL（`<org>.visualstudio.com/[DefaultCollection/]<project>/_git/<repo>`）は `dev.azure.com/<org>/<project>/<repo>` に置く
 - project を省いた `dev.azure.com/<org>/_git/<repo>`（旧 URL も同じ）は、project 名がリポジトリ名と同じものとして `dev.azure.com/<org>/<repo>/<repo>` に置く。`remote` は project を含めて一覧するので、置き場所をそれとそろえる
 - `remote` が出す `dev.azure.com/<org>/<project>/<repo>` は、`get` がそのまま受け取れる形にする（`_git` を補って clone URL にする）
