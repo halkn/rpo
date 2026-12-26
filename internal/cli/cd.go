@@ -27,7 +27,7 @@ func cmdCd(ctx context.Context, env Env, p parsed) error {
 	}
 	var rel string
 	if given {
-		rel, err = oneClone(rels, query)
+		rel, err = oneClone(root, rels, query)
 	} else {
 		rel, err = pickClone(ctx, env, p, rels)
 	}
@@ -44,8 +44,8 @@ func cmdCd(ctx context.Context, env Env, p parsed) error {
 }
 
 // oneClone resolves query to the only clone it can mean.
-func oneClone(rels []string, query string) (string, error) {
-	found := matchClones(rels, query)
+func oneClone(root string, rels []string, query string) (string, error) {
+	found := layout.Distinct(root, matchClones(rels, query))
 	switch len(found) {
 	case 0:
 		return "", fmt.Errorf("rpo cd: no clone matches %q", layout.Redact(query))

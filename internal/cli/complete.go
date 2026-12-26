@@ -143,15 +143,15 @@ func clones(env Env) []string {
 // cloneNames is each clone by every run of trailing elements that names it
 // alone, so whatever is completed is something `cd` accepts.
 func cloneNames(env Env, _ []string) []string {
-	count := map[string]int{}
+	named := map[string][]string{}
 	for _, rel := range clones(env) {
 		for name, ok := rel, true; ok; _, name, ok = strings.Cut(name, "/") {
-			count[name]++
+			named[name] = append(named[name], rel)
 		}
 	}
 	var out []string
-	for name, n := range count {
-		if n == 1 {
+	for name, rels := range named {
+		if len(layout.Distinct(env.root(), rels)) == 1 {
 			out = append(out, name)
 		}
 	}

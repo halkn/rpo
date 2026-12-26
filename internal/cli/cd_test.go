@@ -55,6 +55,43 @@ func TestCdFindsWhatGetFinds(t *testing.T) {
 	}
 }
 
+// An owner's old name kept as a link gives each of its clones two paths, which
+// are still one clone.
+func TestCdTakesAliasesAsOneClone(t *testing.T) {
+	r := newRun(t)
+	r.mkdir("github.com/me/rpo/.git")
+	r.mkdir("github.com/me/both/.git")
+	r.mkdir("github.com/other/both/.git")
+	elsewhere := t.TempDir()
+	if err := os.MkdirAll(elsewhere+"/tool/.git", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{"a-old-me": "me", "x": elsewhere, "y": elsewhere} {
+		if err := os.Symlink(target, r.root+"/github.com/"+link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for query, want := range map[string]string{
+		"rpo":          "github.com/me/rpo", // the path with no link in it
+		"me/rpo":       "github.com/me/rpo",
+		"a-old-me/rpo": "github.com/a-old-me/rpo",
+		"tool":         "github.com/x/tool",
+	} {
+		if r.run("cd", query); r.stdout != r.root+"/"+want+"\n" {
+			t.Errorf("cd %s: %q %q", query, r.stdout, r.stderr)
+		}
+	}
+	if r.run("cd", "both"); r.code != 1 || !strings.Contains(r.stderr, "matches 2 clones") {
+		t.Errorf("cd both: %d %q", r.code, r.stderr)
+	}
+	if r.run("__complete", "cd", "r"); r.stdout != "rpo\n" {
+		t.Errorf("complete cd r: %q", r.stdout)
+	}
+	if r.run("__complete", "cd", "b"); r.stdout != "" {
+		t.Errorf("complete cd b: %q", r.stdout)
+	}
+}
+
 func TestCdRefusesWhatIsNotOneClone(t *testing.T) {
 	r := newRun(t)
 	r.mkdir("github.com/a/same/.git")
