@@ -76,10 +76,11 @@ func Parse(spec string) (Location, error) {
 	case strings.Contains(s, "://"):
 		u, err := url.Parse(s)
 		if err != nil {
-			return Location{}, fmt.Errorf("cannot read %q as a URL: %w", spec, err)
+			// err quotes the URL, or the part of it that did not parse.
+			return Location{}, errors.New("cannot read the repository as a URL")
 		}
 		if !allowedSchemes[u.Scheme] {
-			return Location{}, fmt.Errorf("%q: unsupported scheme %q", spec, u.Scheme)
+			return Location{}, fmt.Errorf("%q: unsupported scheme %q", Redact(spec), u.Scheme)
 		}
 		host, path, clone = u.Hostname(), u.Path, s
 	case strings.Contains(s, ":"):
@@ -87,16 +88,21 @@ func Parse(spec string) (Location, error) {
 		// `::` is git's remote-helper syntax (ext::<command>), which runs a
 		// command rather than naming a host.
 		if strings.Contains(before, "/") || strings.HasPrefix(after, ":") {
-			return Location{}, fmt.Errorf("cannot tell the host of %q", spec)
+			return Location{}, fmt.Errorf("cannot tell the host of %q", Redact(spec))
 		}
-		if i := strings.LastIndex(before, "@"); i >= 0 {
-			before = before[i+1:]
+		first, _, _ := strings.Cut(after, "/")
+		i := strings.LastIndex(before, "@")
+		if strings.Contains(first, "@") || (i < 0 && strings.Contains(after, "@")) {
+			return Location{}, errNoScheme
 		}
+		before = before[i+1:]
 		host, path, clone = before, unescape(after), s
 	default:
 		s = unescape(s)
 		segs := strings.Split(s, "/")
 		switch {
+		case strings.Contains(segs[0], "@"):
+			return Location{}, errNoScheme
 		case len(segs) == 2:
 			host, path = GitHubHost, s
 			clone = httpsURL(GitHubHost, segs)
@@ -109,16 +115,22 @@ func Parse(spec string) (Location, error) {
 				clone = httpsURL(host, []string{segs[1], segs[2], "_git", segs[3]})
 			}
 		default:
-			return Location{}, fmt.Errorf("cannot tell the host of %q", spec)
+			return Location{}, fmt.Errorf("cannot tell the host of %q", Redact(spec))
 		}
 	}
 	loc, err := normalize(host, path)
 	if err != nil {
-		return Location{}, fmt.Errorf("%q: %w", spec, err)
+		return Location{}, fmt.Errorf("%q: %w", Redact(spec), err)
 	}
 	loc.CloneURL = clone
 	return loc, nil
 }
+
+// errNoScheme refuses <user>:<token>@<host>/<path> and <token>@<host>/<path>,
+// which are a URL missing its https://. Read as the scp-like or <host>/<path>
+// form, the token would become part of the clone's directory, and git prints
+// that. It does not quote the spec.
+var errNoScheme = errors.New("a repository given with a user name or token must be a URL starting with https://")
 
 // allowedSchemes are the transports a hosting service hands out. Anything else
 // (file, ext, a remote helper) is not a repository this layout can name.
@@ -142,9 +154,35 @@ func httpsURL(host string, segs []string) string {
 	return "https://" + host + "/" + strings.Join(escaped, "/")
 }
 
+// Redact is spec without the parts that can carry a credential, for messages:
+// a URL's userinfo, query and fragment, and in the other forms whatever comes
+// before the last @. A URL that does not parse, or still has an @ because an
+// unescaped /, ? or # ended its userinfo early, is not shown at all.
+func Redact(spec string) string {
+	if !strings.Contains(spec, "://") {
+		if i := strings.LastIndex(spec, "@"); i >= 0 {
+			return "***" + spec[i:]
+		}
+		return spec
+	}
+	const hidden = "(URL not shown)"
+	u, err := url.Parse(spec)
+	if err != nil {
+		return hidden
+	}
+	u.User = nil
+	if strings.Contains(u.String(), "@") {
+		return hidden
+	}
+	u.RawQuery, u.Fragment = "", ""
+	return u.String()
+}
+
 // normalize turns a host and a path into the layout's form and refuses what
 // would land outside it: a host with a separator, and `.` or `..` in the path,
 // would make the clone directory something other than <root>/<host>/<path>.
+// Its errors quote neither, since part of a credential in a malformed spec can
+// be read as one of them.
 //
 // The host is lowercased, since DNS names are case-insensitive and the same
 // repository must not land in two places. The path keeps its case: changing
@@ -182,14 +220,14 @@ func normalize(host, path string) (Location, error) {
 		segs = []string{segs[0], segs[1], segs[3]}
 	}
 	if host == "" || host == "." || host == ".." || strings.ContainsAny(host, `/\`) {
-		return Location{}, fmt.Errorf("unsafe or empty host %q", host)
+		return Location{}, errors.New("unsafe or empty host")
 	}
 	if len(segs) < 2 {
 		return Location{}, errors.New("expected at least <owner>/<repo>")
 	}
 	for _, seg := range segs {
 		if seg == "" || seg == "." || seg == ".." || strings.Contains(seg, `\`) {
-			return Location{}, fmt.Errorf("unsafe path segment %q", seg)
+			return Location{}, errors.New("unsafe or empty path segment")
 		}
 	}
 	return Location{Host: host, Path: strings.Join(segs, "/")}, nil

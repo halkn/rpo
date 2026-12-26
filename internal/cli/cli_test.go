@@ -310,6 +310,53 @@ func TestSetupReadsOrigin(t *testing.T) {
 	}
 }
 
+// What fails to parse goes to stderr, and from there into terminal and CI logs.
+func TestErrorsHideCredentials(t *testing.T) {
+	for _, spec := range []string{
+		"https://user:DUMMYTOKEN@dev.azure.com/org/proj/_git/repo/extra/..",
+		"https://DUMMYTOKEN@example.com/x",
+		"https://example.com/x?token=DUMMYTOKEN",
+		"https://user:DUMMYTOKEN@example.com/%zz",
+		"https://user:DUMMYTOKEN/rest@example.com/x",
+		"https://user:1/DUMMYTOKEN@example.com/..",
+		"https://DUMMYTOKEN?rest@example.com/a/b",
+		"https://DUMMYTOKEN#rest@example.com/a/b",
+		"ftp://user:DUMMYTOKEN@example.com/a/b",
+		"user:DUMMYTOKEN@example.com/..",
+		`user:DUMMYTOKEN\x@example.com/a`,
+		"DUMMYTOKEN@example.com/a/b/..",
+		// A URL missing its scheme, which would otherwise be cloned into a
+		// directory named after the token.
+		"user:DUMMYTOKEN@example.com/a/b",
+		"user:1/DUMMYTOKEN@example.com/a/b",
+		"me@example.com:DUMMYTOKEN@example.com/a/b",
+		"DUMMYTOKEN@example.com/a/b",
+		"DUMMYTOKEN@example.com/a",
+	} {
+		r := newRun(t)
+		t.Setenv("ORIGIN", spec)
+		for _, args := range [][]string{{"setup"}, {"setup", spec}, {"get", spec}, {"cd", spec}, {spec}} {
+			r.run(args...)
+			if r.code == 0 || r.stderr == "" || strings.Contains(r.stdout+r.stderr, "DUMMYTOKEN") {
+				t.Errorf("%q with origin %q: %d %q", args, spec, r.code, r.stderr)
+			}
+		}
+	}
+	r := newRun(t)
+	r.gh.On("GET user", 200, `{"login":"halkn"}`)
+	r.run("create", "user:DUMMYTOKEN@example.com")
+	if r.code == 0 || r.stderr == "" || strings.Contains(r.stdout+r.stderr, "DUMMYTOKEN") {
+		t.Errorf("create: %d %q", r.code, r.stderr)
+	}
+	// What is not secret still says which repository was meant.
+	r = newRun(t)
+	t.Setenv("ORIGIN", "https://user:DUMMYTOKEN@dev.azure.com/org/proj/_git/repo")
+	r.run("setup")
+	if strings.Contains(r.stderr, "DUMMYTOKEN") || !strings.Contains(r.stderr, "https://dev.azure.com/org/proj/_git/repo") {
+		t.Errorf("setup: %q", r.stderr)
+	}
+}
+
 func TestSetupPrintRulesetNeedsNoLogin(t *testing.T) {
 	r := newRun(t)
 	r.env.GitHub = nil
