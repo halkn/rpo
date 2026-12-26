@@ -45,6 +45,15 @@ func TestParse(t *testing.T) {
 		{"https://dev.azure.com/org/My%20Project/_git/repo", "dev.azure.com/org/My Project/repo", "https://dev.azure.com/org/My%20Project/_git/repo"},
 		// The <host>/<path> form is the unescaped one `remote` prints.
 		{"dev.azure.com/org/My Project/repo", "dev.azure.com/org/My Project/repo", "https://dev.azure.com/org/My%20Project/_git/repo"},
+		// An escaped name lands where ghq puts it, whichever form spells it.
+		{"git@ssh.dev.azure.com:v3/my%20org/My%20Project/my%20repo", "dev.azure.com/my org/My Project/my repo", "git@ssh.dev.azure.com:v3/my%20org/My%20Project/my%20repo"},
+		{"ssh://git@ssh.dev.azure.com/v3/org/My%20Project/my%20repo", "dev.azure.com/org/My Project/my repo", "ssh://git@ssh.dev.azure.com/v3/org/My%20Project/my%20repo"},
+		{"dev.azure.com/org/My%20Project/_git/my%20repo", "dev.azure.com/org/My Project/my repo", "https://dev.azure.com/org/My%20Project/_git/my%20repo"},
+		{"dev.azure.com/org/My%20Project/my%20repo", "dev.azure.com/org/My Project/my repo", "https://dev.azure.com/org/My%20Project/_git/my%20repo"},
+		{"my%20org/my%20repo", "github.com/my org/my repo", "https://github.com/my%20org/my%20repo"},
+		// A % that starts no escape is part of the name.
+		{"dev.azure.com/org/100%/repo", "dev.azure.com/org/100%/repo", "https://dev.azure.com/org/100%25/_git/repo"},
+		{"git@host.example:org/100%", "host.example/org/100%", "git@host.example:org/100%"},
 		{"GitHub.com/halkn/Rpo", "github.com/halkn/Rpo", "https://GitHub.com/halkn/Rpo"},
 		{"https://org.visualstudio.com/Proj/_git/repo", "dev.azure.com/org/Proj/repo", "https://org.visualstudio.com/Proj/_git/repo"},
 		{"https://org.visualstudio.com/DefaultCollection/Proj/_git/repo", "dev.azure.com/org/Proj/repo", "https://org.visualstudio.com/DefaultCollection/Proj/_git/repo"},
@@ -77,6 +86,9 @@ func TestParseRefusesUnsafe(t *testing.T) {
 		"https://github.com/halkn/./x",
 		"git@github.com:../x",
 		"git@github.com:halkn",
+		"git@github.com:halkn/%2E%2E",
+		"halkn/%2e%2e",
+		"github.com/halkn/..%2F..%2Fx",
 		"a/b/c", // three segments with no host to read
 		"./x:y", // a local path, not an scp-like remote
 		"https://github.com/halkn",
