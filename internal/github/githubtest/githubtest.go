@@ -1,12 +1,10 @@
-// Package githubtest is a recording stand-in for the GitHub REST API.
+// Package githubtest is a recording stand-in for the GitHub REST API. It
+// answers in memory, so the tests run where opening a port is not allowed.
 package githubtest
 
 import (
-	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -16,7 +14,6 @@ import (
 // and records every request it receives, in order.
 type Server struct {
 	t      *testing.T
-	srv    *httptest.Server
 	mu     sync.Mutex
 	routes map[string]response
 	calls  []string
@@ -28,10 +25,7 @@ type response struct {
 }
 
 func New(t *testing.T) *Server {
-	s := &Server{t: t, routes: map[string]response{}}
-	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
-	t.Cleanup(s.srv.Close)
-	return s
+	return &Server{t: t, routes: map[string]response{}}
 }
 
 // On registers the answer to a request line such as "GET user".
@@ -48,38 +42,46 @@ func (s *Server) Calls() []string {
 	return append([]string(nil), s.calls...)
 }
 
-func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+// Transport answers every request itself, whatever host it names.
+func (s *Server) Transport() http.RoundTripper { return roundTripper(s.answer) }
+
+func (s *Server) answer(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		defer func() { _ = r.Body.Close() }()
+	}
+	// A real transport does not send a request that is already canceled.
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
 	line := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/")
 	if r.URL.RawQuery != "" {
 		line += "?" + r.URL.RawQuery
 	}
-	body, _ := io.ReadAll(r.Body)
-	s.mu.Lock()
 	rec := line
-	if len(body) > 0 {
-		rec += " " + string(body)
+	if r.Body != nil {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		if len(body) > 0 {
+			rec += " " + string(body)
+		}
 	}
+	s.mu.Lock()
 	s.calls = append(s.calls, rec)
 	resp, ok := s.routes[line]
 	s.mu.Unlock()
 	if !ok {
 		s.t.Errorf("githubtest: unexpected request %s", rec)
-		http.Error(w, `{"message":"not registered"}`, http.StatusNotFound)
-		return
+		resp = response{http.StatusNotFound, `{"message":"not registered"}`}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(resp.status)
-	fmt.Fprint(w, resp.body)
-}
-
-// Transport sends every request to the server, whatever host it names.
-func (s *Server) Transport() http.RoundTripper {
-	base, _ := url.Parse(s.srv.URL)
-	return roundTripper(func(r *http.Request) (*http.Response, error) {
-		r = r.Clone(r.Context())
-		r.URL.Scheme, r.URL.Host = base.Scheme, base.Host
-		return http.DefaultTransport.RoundTrip(r)
-	})
+	return &http.Response{
+		StatusCode:    resp.status,
+		Header:        http.Header{"Content-Type": {"application/json"}},
+		Body:          io.NopCloser(strings.NewReader(resp.body)),
+		ContentLength: int64(len(resp.body)),
+		Request:       r,
+	}, nil
 }
 
 type roundTripper func(*http.Request) (*http.Response, error)
