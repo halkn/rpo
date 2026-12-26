@@ -301,7 +301,8 @@ func IsCloned(dir string) bool {
 
 // List walks the two depths the layout has rather than starting a git process
 // per candidate. A directory starting with a dot is listed when it is a clone
-// (.github) but not searched for more. The order is bytewise so it does not
+// (.github) but not searched for more. A symlinked directory is searched, as Find
+// does; the depth limit is what ends a link that leads back up. The order is bytewise so it does not
 // depend on the locale.
 func List(root string) ([]string, error) {
 	var rels []string
@@ -329,10 +330,10 @@ func List(root string) ([]string, error) {
 			}
 			// Checked after IsCloned: a clone can be a symlink or be named
 			// .github, and Find sees both.
-			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			if strings.HasPrefix(e.Name(), ".") {
 				continue
 			}
-			if depth+1 < 4 {
+			if depth+1 < 4 && leadsToDir(e, filepath.Join(root, child)) {
 				if err := walk(child, depth+1); err != nil {
 					return err
 				}
@@ -345,4 +346,13 @@ func List(root string) ([]string, error) {
 	}
 	sort.Strings(rels)
 	return rels, nil
+}
+
+// leadsToDir stats only a symlink, since the entry already answers for the rest.
+func leadsToDir(e os.DirEntry, path string) bool {
+	if e.Type()&fs.ModeSymlink == 0 {
+		return e.IsDir()
+	}
+	fi, err := os.Stat(path)
+	return err == nil && fi.IsDir()
 }
