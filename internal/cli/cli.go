@@ -101,8 +101,10 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return 1
 	}
 	if ee, ok := errors.AsType[*exitError](err); ok {
+		// err rather than ee.err: what wraps it names the repository, and more
+		// than one may have failed.
 		if ee.err != nil {
-			fmt.Fprintln(env.Stderr, ee.err)
+			fmt.Fprintln(env.Stderr, err)
 		}
 		return ee.code
 	}
