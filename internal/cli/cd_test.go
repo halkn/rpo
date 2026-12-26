@@ -62,6 +62,7 @@ func TestCdRefusesWhatIsNotOneClone(t *testing.T) {
 	cases := map[string][]string{
 		"same":  {"matches 2 clones", "github.com/a/same", "github.com/b/same"},
 		"other": {"no clone matches"},
+		"sme":   {"no clone matches"}, // list and the picker match it; cd does not guess
 		"/":     {"no clone matches"},
 		"":      {"usage: rpo cd"},
 	}

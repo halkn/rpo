@@ -71,13 +71,14 @@ func TestRefreshKeepsCursorAndMarks(t *testing.T) {
 	s := NewState()
 	s.SetSource("github", items("github", "a/2", "a/3"))
 	s.Toggle() // a/2
-	s.Move(1)  // a/3
+	s.Move(1)
+	s.Toggle() // a/3
 	s.SetSource("github", items("github", "a/1", "a/3", "a/4"))
 	if it, _ := s.Current(); it.Key != "a/3" {
 		t.Errorf("cursor on %q", it.Key)
 	}
-	if s.SelectedCount() != 0 {
-		t.Errorf("mark on a removed item survived")
+	if s.SelectedCount() != 1 || !s.IsSelected("a/3") {
+		t.Errorf("only the mark on a/3 should survive: %d marked, a/3 marked = %t", s.SelectedCount(), s.IsSelected("a/3"))
 	}
 }
 

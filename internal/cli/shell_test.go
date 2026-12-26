@@ -45,6 +45,8 @@ func bash(t *testing.T, script string) string {
 	for _, rel := range []string{
 		"github.com/halkn/rpo", "github.com/halkn/Rust", "github.com/halkn/dotfiles",
 		"dev.azure.com/org/My Project/repo", "dev.azure.com/org/odd/a`id`", "dev.azure.com/org/odd/it's",
+		`dev.azure.com/org/dq/a"b`, "dev.azure.com/org/dq/a$b", "dev.azure.com/org/dq/a`b",
+		`dev.azure.com/org/dq/a\b`, "dev.azure.com/org/dq/a!b", "dev.azure.com/org/dq/ok",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, rel, ".git"), 0o755); err != nil {
 			t.Fatal(err)
@@ -70,6 +72,9 @@ func TestInitBash(t *testing.T) {
 		{`rpo cd --help; echo $?; pwd`, "usage: rpo cd [<query>]\n0\n<root>\n"},
 		{`rpo root; pwd`, "<root>\n<root>\n"},
 		{`rpo nope 2>/dev/null; echo $?`, "1\n"},
+		// In $(...) the function changes the subshell's directory and prints nothing.
+		{`echo "[$(rpo cd dotfiles)]"; pwd`, "[]\n<root>\n"},
+		{`command rpo cd dotfiles; pwd`, "<root>/github.com/halkn/dotfiles\n<root>\n"},
 	}
 	for _, c := range cases {
 		if got := bash(t, c.script); got != c.want {
@@ -88,6 +93,8 @@ func TestCompletionBash(t *testing.T) {
 		{`rpo cd org/odd/`, "org/odd/a\\`id\\`\norg/odd/it\\'s\n"},
 		{`rpo cd \"org/odd/`, "org/odd/it's\n"},
 		{`rpo cd \'org/odd/`, "org/odd/a`id`\n"},
+		// Each character that double quotes still expand, or that ends them.
+		{`rpo cd \"org/dq/`, "org/dq/ok\n"},
 		// Readline cuts the word back to what the candidates share, so one that
 		// differs in case would take away what was typed.
 		{`rpo cd halkn/r`, "halkn/rpo\n"},

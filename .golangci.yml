@@ -4,6 +4,9 @@ linters:
   enable:
     - errorlint
     - gocritic
+    # What the CLI prints is in English; translate a string this reports.
+    # It reads Go strings only, not the scripts in internal/cli/shell.
+    - gosmopolitan
     - misspell
     - nilerr
     - unconvert
@@ -15,6 +18,13 @@ linters:
         - fmt.Fprint
         - fmt.Fprintf
         - fmt.Fprintln
+    gosmopolitan:
+      allow-time-local: true
+      watch-for-scripts: [Han, Hiragana, Katakana]
+  exclusions:
+    rules:
+      - path: _test\.go$
+        linters: [gosmopolitan]
 formatters:
   enable:
     - gofumpt

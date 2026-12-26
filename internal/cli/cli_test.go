@@ -51,7 +51,6 @@ func newRun(t *testing.T) *run {
 		Home:             "/nonexistent",
 		GitHub:           func() (*github.Client, error) { return github.New(r.gh.Transport()) },
 		AzureAvailable:   func() bool { return false },
-		Terminal:         func() (*os.File, error) { return nil, nil },
 		StdoutIsTerminal: func() bool { return false },
 	}
 	return r
@@ -61,6 +60,12 @@ func (r *run) run(args ...string) *run {
 	r.t.Helper()
 	var stdout, stderr bytes.Buffer
 	r.env.Stdin, r.env.Stdout, r.env.Stderr = strings.NewReader(""), &stdout, &stderr
+	r.env.Terminal = func() (*os.File, error) {
+		if len(args) > 1 {
+			r.t.Errorf("%q asked for a terminal; a command given arguments must fail instead of opening the picker", args)
+		}
+		return nil, nil
+	}
 	r.code = Run(context.Background(), args, r.env)
 	r.stdout, r.stderr = stdout.String(), stderr.String()
 	return r
@@ -245,6 +250,19 @@ func TestCreatePrintsThePathWhenSettingsFail(t *testing.T) {
 	}
 }
 
+// What went wrong may be local, so the repository is left for the user to
+// clone or delete. Any request but the two registered fails the test.
+func TestCreateKeepsTheRepositoryWhenTheCloneFails(t *testing.T) {
+	r := newRun(t)
+	testutil.Stub(t, map[string]string{"git": "exit 128"})
+	r.gh.On("GET user", 200, `{"login":"halkn"}`)
+	r.gh.On("POST user/repos", 201, `{"full_name":"halkn/x","clone_url":"https://github.com/halkn/x.git","private":true}`)
+	r.run("create", "x")
+	if r.code != 128 || r.stdout != "" || !strings.Contains(r.stderr, "halkn/x exists on GitHub but could not be cloned") {
+		t.Errorf("create: %d %q %q", r.code, r.stdout, r.stderr)
+	}
+}
+
 func TestCreateRefusesAnotherOwnerAndAnExistingDirectory(t *testing.T) {
 	r := newRun(t)
 	r.gh.On("GET user", 200, `{"login":"halkn"}`)
@@ -279,6 +297,11 @@ func TestSetupReadsOrigin(t *testing.T) {
 	r.run("setup", "--dry-run")
 	if r.code != 0 || !strings.Contains(r.stdout, "halkn/x (private)") {
 		t.Errorf("setup: %d %q %s", r.code, r.stdout, r.stderr)
+	}
+	// In a clone of a fork, gh's current repository and the upstream remote
+	// are someone else's.
+	if got := r.calls(); !slices.Equal(got, []string{"git remote get-url origin"}) {
+		t.Errorf("setup must take its target from origin alone: calls = %q", got)
 	}
 	t.Setenv("ORIGIN", "https://dev.azure.com/o/p/_git/r")
 	r.run("setup", "--dry-run")
@@ -394,10 +417,21 @@ func TestGetRefusesRemoteHelpers(t *testing.T) {
 }
 
 func TestSetupRefusesUnsafeNames(t *testing.T) {
-	for _, nwo := range []string{"../user", "halkn/..", "halkn/x y", "halkn/x?y"} {
+	for _, nwo := range []string{"../user", "./user", "halkn/..", "halkn/.", "ha?lkn/x", "halkn/x y", "halkn/x?y"} {
 		r := newRun(t).run("setup", nwo)
 		if r.code == 0 || len(r.gh.Calls()) != 0 {
 			t.Errorf("setup %q: code %d, calls %q", nwo, r.code, r.gh.Calls())
+		}
+	}
+}
+
+func TestSetupRefusesUnsafeNamesFromOrigin(t *testing.T) {
+	for _, origin := range []string{"https://github.com/halkn/x%3Fy", "git@github.com:ha lkn/x", "https://github.com/halkn/x/y"} {
+		r := newRun(t)
+		t.Setenv("ORIGIN", origin)
+		r.run("setup")
+		if r.code == 0 || len(r.gh.Calls()) != 0 {
+			t.Errorf("setup with origin %q: code %d, calls %q", origin, r.code, r.gh.Calls())
 		}
 	}
 }

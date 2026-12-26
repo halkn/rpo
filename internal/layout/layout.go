@@ -125,7 +125,8 @@ func Parse(spec string) (Location, error) {
 var allowedSchemes = map[string]bool{"https": true, "http": true, "ssh": true, "git": true}
 
 // unescape leaves s as it is when it is not validly escaped: `remote` prints
-// names unescaped, and one with a plain % in it still has to work in `get`.
+// names unescaped, and one with a plain % in it still has to work in `get`. A
+// name that contains an escape literally, such as a%20b, cannot be given this way.
 func unescape(s string) string {
 	if u, err := url.PathUnescape(s); err == nil {
 		return u
