@@ -127,23 +127,17 @@ func withPrefix(all []string, prefix string) []string {
 	return slices.Compact(out)
 }
 
-// shortest drops each name that another one is the trailing elements of.
+// shortest drops each name that is also there without its first element. Only
+// one element is taken off: an Azure DevOps <org>/<project>/<repo> can end like
+// a GitHub <owner>/<repo> that is another repository.
 func shortest(names []string) []string {
 	have := map[string]bool{}
 	for _, n := range names {
 		have[n] = true
 	}
 	return slices.DeleteFunc(slices.Clone(names), func(n string) bool {
-		for {
-			_, rest, ok := strings.Cut(n, "/")
-			if !ok {
-				return false
-			}
-			if have[rest] {
-				return true
-			}
-			n = rest
-		}
+		_, rest, ok := strings.Cut(n, "/")
+		return ok && have[rest]
 	})
 }
 

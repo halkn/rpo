@@ -79,6 +79,8 @@ func TestCompletionBash(t *testing.T) {
 	cases := []struct{ words, want string }{
 		{`rpo cd dot`, "dotfiles\n"},
 		{`rpo cd org/My\\\ P`, `org/My\ Project/repo` + "\n"},
+		{`rpo cd \"org/My\ P`, "org/My Project/repo\n"},
+		{`rpo cd \'org/My\ P`, "org/My Project/repo\n"},
 		{`rpo cd nope`, ""},
 		{`rpo roo`, "root\n"},
 	}

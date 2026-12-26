@@ -255,9 +255,6 @@ func List(root, query string) ([]string, error) {
 			return nil
 		}
 		for _, e := range entries {
-			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-				continue
-			}
 			child := e.Name()
 			if rel != "" {
 				child = rel + "/" + e.Name()
@@ -268,6 +265,11 @@ func List(root, query string) ([]string, error) {
 				if strings.Contains(child, query) {
 					rels = append(rels, child)
 				}
+				continue
+			}
+			// Checked after IsCloned: a clone can be a symlink or be named
+			// .github, and Find sees both.
+			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 				continue
 			}
 			if depth+1 < 4 {

@@ -34,6 +34,27 @@ func TestCdResolvesToOneClone(t *testing.T) {
 	}
 }
 
+func TestCdFindsWhatGetFinds(t *testing.T) {
+	r := newRun(t)
+	r.mkdir("github.com/halkn/.github/.git")
+	elsewhere := t.TempDir()
+	if err := os.Mkdir(elsewhere+"/.git", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, r.root+"/github.com/halkn/linked"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".github", "linked"} {
+		want := r.root + "/github.com/halkn/" + name + "\n"
+		if r.run("get", "halkn/"+name); r.stdout != want {
+			t.Errorf("get %s: %q %q", name, r.stdout, r.stderr)
+		}
+		if r.run("cd", name); r.stdout != want {
+			t.Errorf("cd %s: %q %q", name, r.stdout, r.stderr)
+		}
+	}
+}
+
 func TestCdRefusesWhatIsNotOneClone(t *testing.T) {
 	r := newRun(t)
 	r.mkdir("github.com/a/same/.git")
@@ -82,7 +103,7 @@ func TestComplete(t *testing.T) {
 			{"source":"github","host":"github.com","path":"halkn/rpo"},
 			{"source":"github","host":"github.com","path":"halkn/new"},
 			{"source":"github","host":"github.com","path":"halkn/old","archived":true}]},
-		"azure":{"repos":[{"source":"azure","host":"dev.azure.com","path":"org/project/fresh"}]}}}`
+		"azure":{"repos":[{"source":"azure","host":"dev.azure.com","path":"org/halkn/new"}]}}}`
 	if err := os.MkdirAll(r.cache+"/rpo", 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +123,7 @@ func TestComplete(t *testing.T) {
 		{"cd|r", []string{"repo"}}, // two are named rpo
 		{"cd|github.com/o", []string{"github.com/other/rpo"}},
 		{"cd|dotfiles|", nil},
-		{"get|", []string{"dev.azure.com/org/project/fresh", "halkn/new"}},
+		{"get|", []string{"dev.azure.com/org/halkn/new", "halkn/new"}},
 		{"get|-u|halkn/", []string{"halkn/dotfiles", "halkn/rpo"}},
 		{"get|--", []string{"--help", "--update"}},
 		{"setup|--dry-run|", []string{"halkn/dotfiles", "halkn/rpo", "other/rpo"}},

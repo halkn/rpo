@@ -208,7 +208,8 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, opts Options, initial
 	if _, err := p.Run(); err != nil {
 		return nil, err
 	}
-	if m.canceled {
+	// SIGTERM also ends the program without an error or a choice.
+	if m.canceled || len(m.chosen) == 0 {
 		return nil, ErrCanceled
 	}
 	return m.chosen, nil
