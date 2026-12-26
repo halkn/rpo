@@ -8,7 +8,13 @@ _rpo() {
   esac
   COMPREPLY=()
   while IFS= read -r word; do
-    [[ -n $quote ]] || printf -v word %q "$word"
+    # Names come from the services too, so one that would end the quote or be
+    # expanded in it is left out.
+    case $quote in
+      \") [[ $word == *[\"\$\`\\!]* ]] && continue ;;
+      \') [[ $word == *\'* ]] && continue ;;
+      *) printf -v word %q "$word" ;;
+    esac
     COMPREPLY+=("$word")
   done < <(command rpo __complete "${COMP_WORDS[@]:1:COMP_CWORD-1}" "$cur" 2>/dev/null)
 }

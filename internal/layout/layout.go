@@ -239,8 +239,9 @@ func IsCloned(dir string) bool {
 }
 
 // List walks the two depths the layout has rather than starting a git process
-// per candidate. Names starting with a dot are skipped, as the shell glob that
-// this replaces did. The order is bytewise so it does not depend on the locale.
+// per candidate. A directory starting with a dot is listed when it is a clone
+// (.github) but not searched for more. The order is bytewise so it does not
+// depend on the locale.
 func List(root, query string) ([]string, error) {
 	var rels []string
 	var walk func(rel string, depth int) error

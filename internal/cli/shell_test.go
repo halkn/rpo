@@ -42,7 +42,10 @@ func bash(t *testing.T, script string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{"github.com/halkn/rpo", "github.com/halkn/dotfiles", "dev.azure.com/org/My Project/repo"} {
+	for _, rel := range []string{
+		"github.com/halkn/rpo", "github.com/halkn/Rust", "github.com/halkn/dotfiles",
+		"dev.azure.com/org/My Project/repo", "dev.azure.com/org/odd/a`id`", "dev.azure.com/org/odd/it's",
+	} {
 		if err := os.MkdirAll(filepath.Join(root, rel, ".git"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -81,6 +84,14 @@ func TestCompletionBash(t *testing.T) {
 		{`rpo cd org/My\\\ P`, `org/My\ Project/repo` + "\n"},
 		{`rpo cd \"org/My\ P`, "org/My Project/repo\n"},
 		{`rpo cd \'org/My\ P`, "org/My Project/repo\n"},
+		// Inserted as it is, a name must not end the quote or run as a command.
+		{`rpo cd org/odd/`, "org/odd/a\\`id\\`\norg/odd/it\\'s\n"},
+		{`rpo cd \"org/odd/`, "org/odd/it's\n"},
+		{`rpo cd \'org/odd/`, "org/odd/a`id`\n"},
+		// Readline cuts the word back to what the candidates share, so one that
+		// differs in case would take away what was typed.
+		{`rpo cd halkn/r`, "halkn/rpo\n"},
+		{`rpo cd halkn/ru`, "halkn/Rust\n"},
 		{`rpo cd nope`, ""},
 		{`rpo roo`, "root\n"},
 	}

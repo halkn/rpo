@@ -115,13 +115,21 @@ func candidates(before []string, cur string, env Env) []string {
 	return withPrefix(all, cur)
 }
 
-// withPrefix ignores case, as `cd` and `get` do when they look for a clone.
+// withPrefix ignores case only when nothing matches as typed. Readline cuts the
+// word back to what the candidates share, so offering both would take away
+// characters already typed.
 func withPrefix(all []string, prefix string) []string {
-	var out []string
+	var out, fold []string
 	for _, s := range all {
-		if len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix) {
+		switch {
+		case strings.HasPrefix(s, prefix):
 			out = append(out, s)
+		case len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix):
+			fold = append(fold, s)
 		}
+	}
+	if len(out) == 0 {
+		out = fold
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
