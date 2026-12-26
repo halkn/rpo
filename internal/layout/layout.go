@@ -194,22 +194,43 @@ func normalize(host, path string) (Location, error) {
 	return Location{Host: host, Path: strings.Join(segs, "/")}, nil
 }
 
-// Find returns the directory loc is cloned in under root, spelled as it is on
+// Finder looks for clones under root. It reads each directory once however many
+// repositories are looked for, so one is made per question and not kept: a
+// clone made after it has read a directory is not seen. Not safe for
+// concurrent use.
+type Finder struct {
+	root    string
+	entries map[string][]os.DirEntry
+}
+
+func NewFinder(root string) *Finder {
+	return &Finder{root: root, entries: map[string][]os.DirEntry{}}
+}
+
+// readDir is empty for a directory that cannot be read: nothing is found there.
+func (f *Finder) readDir(dir string) []os.DirEntry {
+	entries, ok := f.entries[dir]
+	if !ok {
+		if read, err := os.ReadDir(dir); err == nil {
+			entries = read
+		}
+		f.entries[dir] = entries
+	}
+	return entries
+}
+
+// Find returns the directory loc is cloned in under the root, spelled as it is on
 // disk. A directory differing only in case counts: GitHub and Azure DevOps
 // names are case-insensitive, and macOS file systems are too, so without this
 // `get Halkn/Rpo` would clone a second copy on Linux only, and `remote
 // --missing` would answer differently per OS. Each level is read rather than
 // stat'ed, since on macOS a stat of the spec's own spelling succeeds and would
 // hand that spelling back.
-func (l Location) Find(root string) (string, bool) {
-	dir := root
+func (f *Finder) Find(l Location) (string, bool) {
+	dir := f.root
 	for _, seg := range append([]string{l.Host}, strings.Split(l.Path, "/")...) {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return "", false
-		}
 		exact, fold := false, ""
-		for _, e := range entries {
+		for _, e := range f.readDir(dir) {
 			switch {
 			case e.Name() == seg:
 				exact = true

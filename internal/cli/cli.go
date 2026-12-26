@@ -240,7 +240,7 @@ func git(env Env, args ...string) error {
 
 // clone clones loc unless it is already there and returns its directory.
 func clone(env Env, loc layout.Location, update bool) (string, error) {
-	if dir, ok := loc.Find(env.root()); ok {
+	if dir, ok := layout.NewFinder(env.root()).Find(loc); ok {
 		// -u is "update on the way past", not "fail to arrive": --ff-only
 		// refuses a branch with no upstream, a diverged one and a dirty tree,
 		// and none of those is a reason to withhold the path asked for.
@@ -335,7 +335,7 @@ func cmdCreate(ctx context.Context, args []string, env Env) error {
 	if err != nil {
 		return fmt.Errorf("rpo create: %w", err)
 	}
-	if dir, ok := loc.Find(env.root()); ok || exists(loc.Dir(env.root())) {
+	if dir, ok := layout.NewFinder(env.root()).Find(loc); ok || exists(loc.Dir(env.root())) {
 		if !ok {
 			dir = loc.Dir(env.root())
 		}

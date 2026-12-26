@@ -16,7 +16,7 @@ rpo の振る舞いを変えるときに守る基準と、採らなかった選�
 - clone があるかは `<dir>/.git` の有無で決める。中断した clone はディレクトリだけが残るので、ディレクトリの有無では判定しない
 - spec から作る置き場所が root の外に出ないよう、host の区切り文字と、パスの空の要素・`.`・`..` を拒否する
 - clone URL の scheme は https・http・ssh・git に限り、git の remote helper（`ext::` など `::` を含む形）は拒否する。`git clone` には `--` を付ける
-- host は小文字にそろえる。owner 以下は大文字小文字を保ち、既存の clone は大文字小文字だけが違うディレクトリでも同じリポジトリとみなす（`Location.Find`）。owner 以下まで小文字にすると既存の clone の置き場所が変わるため。macOS と Linux で `get` と `remote --missing` の答えをそろえるために、こうしている
+- host は小文字にそろえる。owner 以下は大文字小文字を保ち、既存の clone は大文字小文字だけが違うディレクトリでも同じリポジトリとみなす（`layout.Finder`）。owner 以下まで小文字にすると既存の clone の置き場所が変わるため。macOS と Linux で `get` と `remote --missing` の答えをそろえるために、こうしている
 - 空白などを含む名前は、spec のどの形でもエスケープを戻して置く（`My%20Project` は `My Project`）。ghq と同じで、https・ssh・scp 形式・`<host>/<path>` のどれで渡しても同じ場所になる
 - `<host>/<path>` と `<owner>/<repo>` の形は、clone URL を作るときに各要素をエスケープし直す。エスケープとして読めない `%` は名前の一部として扱う（ghq はエラーにする）。`remote` はエスケープを戻した名前を出し、それを `get` に渡せるようにするため。`%20` のような並びを文字どおり含む名前だけは、この形では渡せない
 - Azure DevOps の旧 URL（`<org>.visualstudio.com/[DefaultCollection/]<project>/_git/<repo>`）は `dev.azure.com/<org>/<project>/<repo>` に置く
