@@ -125,39 +125,6 @@ func TestIsQualified(t *testing.T) {
 	}
 }
 
-func TestList(t *testing.T) {
-	root := t.TempDir()
-	for _, d := range []string{
-		"github.com/halkn/dotfiles/.git",
-		"github.com/halkn/git-fz/.git",
-		"dev.azure.com/org/project/repo/.git",
-		"github.com/halkn/not-a-clone",
-		"github.com/.hidden/x/.git",
-		// A submodule inside a clone is part of that clone.
-		"github.com/halkn/dotfiles/sub/.git",
-	} {
-		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// A worktree or submodule carries .git as a file.
-	if err := os.MkdirAll(filepath.Join(root, "github.com/halkn/wt"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "github.com/halkn/wt/.git"), []byte("gitdir: x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	want := []string{"dev.azure.com/org/project/repo", "github.com/halkn/dotfiles", "github.com/halkn/git-fz", "github.com/halkn/wt"}
-	if got, err := List(root); err != nil || !slices.Equal(got, want) {
-		t.Errorf("List = %q, %v, want %q", got, err, want)
-	}
-
-	if got, err := List(filepath.Join(root, "nowhere")); err != nil || got != nil {
-		t.Errorf("List(missing root) = %q, %v", got, err)
-	}
-}
-
 // Whatever get finds through a link, list and cd have to find too.
 func TestListFollowsSymlinks(t *testing.T) {
 	root, other := t.TempDir(), t.TempDir()
@@ -199,5 +166,38 @@ func TestListFollowsSymlinks(t *testing.T) {
 		if _, ok := NewFinder(root).Find(Location{Host: host, Path: path}); !ok {
 			t.Errorf("List has %s, but Find does not", rel)
 		}
+	}
+}
+
+func TestList(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{
+		"github.com/halkn/dotfiles/.git",
+		"github.com/halkn/git-fz/.git",
+		"dev.azure.com/org/project/repo/.git",
+		"github.com/halkn/not-a-clone",
+		"github.com/.hidden/x/.git",
+		// A submodule inside a clone is part of that clone.
+		"github.com/halkn/dotfiles/sub/.git",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A worktree or submodule carries .git as a file.
+	if err := os.MkdirAll(filepath.Join(root, "github.com/halkn/wt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "github.com/halkn/wt/.git"), []byte("gitdir: x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"dev.azure.com/org/project/repo", "github.com/halkn/dotfiles", "github.com/halkn/git-fz", "github.com/halkn/wt"}
+	if got, err := List(root); err != nil || !slices.Equal(got, want) {
+		t.Errorf("List = %q, %v, want %q", got, err, want)
+	}
+
+	if got, err := List(filepath.Join(root, "nowhere")); err != nil || got != nil {
+		t.Errorf("List(missing root) = %q, %v", got, err)
 	}
 }
