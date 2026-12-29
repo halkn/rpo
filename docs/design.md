@@ -2,7 +2,7 @@
 
 検査にできない方針と、採らなかった選択肢。
 
-- 対応する shell は bash だけ。使っていない shell の script は確かめ続けられないので、使うことになったときに足す
+- 対応する shell は、移動の関数（`init`）が bash だけ、補完が bash と zsh。使っていない shell の script は確かめ続けられないので、使うことになったときに足す
 - 複数の Azure DevOps org を扱うことになったら、そのときに設定ファイルで org の一覧を持てるようにする。それまでは設定ファイルを持たない
 - token を使う書込は gh コマンドを通らないので、gh のコマンド文字列で書いた Claude Code の permission と hook に掛からない。使う側で `rpo setup` と `rpo create` を確認の対象にする
 - 選ぶ画面そのものは自動テストしない
