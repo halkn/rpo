@@ -169,6 +169,7 @@ func TestComplete(t *testing.T) {
 		{"remote|", nil},
 		{"create|", nil},
 		{"init|", []string{"bash"}},
+		{"completion|", []string{"bash", "zsh"}},
 	}
 	for _, c := range cases {
 		r.run(append([]string{"__complete"}, strings.Split(c.words, "|")...)...)

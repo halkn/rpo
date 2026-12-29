@@ -43,7 +43,7 @@ const usage = `usage: rpo <command> [<args>]
                                   apply the GitHub-side settings
   setup --print-ruleset           print the ruleset those settings install
   init bash                       print the function that makes cd change directory
-  completion bash                 print the completion script
+  completion bash|zsh             print the completion script
 
 A <spec> is <owner>/<repo>, <host>/<path>, a clone URL, or a bare name
 resolved against your own GitHub account.

@@ -19,9 +19,11 @@ var (
 	initBash string
 	//go:embed shell/completion.bash
 	completionBash string
+	//go:embed shell/completion.zsh
+	completionZsh string
 
 	initScripts       = map[string]string{"bash": initBash}
-	completionScripts = map[string]string{"bash": completionBash}
+	completionScripts = map[string]string{"bash": completionBash, "zsh": completionZsh}
 )
 
 // scriptCommand is `init` and `completion`: print the script for the named shell.

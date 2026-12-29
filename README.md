@@ -21,7 +21,7 @@ $REPO_ROOT/dev.azure.com/<org>/<project>/<repo>
 | `rpo setup [--dry-run] [<owner>/<repo>]` | 設定を入れた後の状態。`--dry-run` は入れずに今の状態だけを出す。省略時は `origin` のリポジトリ |
 | `rpo setup --print-ruleset` | 入れる ruleset の JSON |
 | `rpo init bash` | `rpo cd` で移動するための shell 関数 |
-| `rpo completion bash` | 補完の script |
+| `rpo completion bash\|zsh` | 補完の script |
 
 `<spec>` は `<owner>/<repo>`、`<host>/<path>`、clone URL（https・ssh・scp 形式）、自分のアカウントのリポジトリ名のどれか。
 
@@ -62,6 +62,14 @@ eval "$(rpo completion bash)"
 ```
 
 bash-completion を使っているなら、2 行目は `~/.local/share/bash-completion/completions/rpo` に置くと、最初の Tab まで読み込まれない。
+
+zsh では補完だけを使える。`~/.zshrc` の `compinit` より後に書く。
+
+```sh
+eval "$(rpo completion zsh)"
+```
+
+`$fpath` のディレクトリに `_rpo` という名前で置いてもよい。
 
 `rpo get` の補完は、`rpo get`（引数なし）か `rpo remote` が最後に取得した一覧から出す。新しいリポジトリが出ないときは `rpo remote` を実行する。
 

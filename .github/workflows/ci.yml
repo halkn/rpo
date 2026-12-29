@@ -27,6 +27,8 @@ jobs:
           cache-dependency-path: |
             go.sum
             tools.sum
+      # The completion tests skip a shell that is not installed.
+      - run: sudo apt-get update && sudo apt-get install -y zsh
       - run: go vet ./...
       - run: go test -race ./...
       # A prebuilt binary, as golangci-lint recommends over building it with
