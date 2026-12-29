@@ -22,6 +22,7 @@ $REPO_ROOT/dev.azure.com/<org>/<project>/<repo>
 | `rpo setup --print-ruleset` | 入れる ruleset の JSON |
 | `rpo init bash` | `rpo cd` で移動するための shell 関数 |
 | `rpo completion bash\|zsh` | 補完の script |
+| `rpo --version` | rpo の版。タグの付いた commit の build なら `v0.2.1` の形 |
 
 `<spec>` は `<owner>/<repo>`、`<host>/<path>`、clone URL（https・ssh・scp 形式）、自分のアカウントのリポジトリ名のどれか。
 

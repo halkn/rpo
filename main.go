@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
 
 	"golang.org/x/term"
 
@@ -30,6 +31,7 @@ func main() {
 		Stderr:           os.Stderr,
 		Getenv:           os.Getenv,
 		Home:             home,
+		Version:          version(),
 		GitHub:           func() (*github.Client, error) { return github.New(nil) },
 		AzureAvailable:   azure.Available,
 		Terminal:         terminal,
@@ -37,6 +39,17 @@ func main() {
 	})
 	stop()
 	os.Exit(code)
+}
+
+// version is the one go build records from the git tag, so a release needs no
+// -ldflags and a build between tags says which commit it is.
+func version() string {
+	info, ok := debug.ReadBuildInfo()
+	// Empty when built from a file, as in go build main.go.
+	if !ok || info.Main.Version == "" {
+		return "(unknown)"
+	}
+	return info.Main.Version
 }
 
 // terminal is the picker's screen. stdin and stderr have to be a terminal,

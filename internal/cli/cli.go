@@ -47,6 +47,8 @@ const usage = `usage: rpo <command> [<args>]
 
 A <spec> is <owner>/<repo>, <host>/<path>, a clone URL, or a bare name
 resolved against your own GitHub account.
+
+rpo --version prints the version.
 `
 
 // Env is everything rpo takes from the process, so tests can supply it.
@@ -55,6 +57,8 @@ type Env struct {
 	Stdout, Stderr io.Writer
 	Getenv         func(string) string
 	Home           string
+	// Version is what --version prints.
+	Version string
 	// GitHub is called only by the commands that need the API, so the ones
 	// that do not still work with no login.
 	GitHub func() (*github.Client, error)
@@ -183,6 +187,9 @@ func dispatch(ctx context.Context, args []string, env Env) error {
 		return cmdComplete(rest, env)
 	case "-h", "--help", "help":
 		fmt.Fprint(env.Stdout, usage)
+		return nil
+	case "--version":
+		fmt.Fprintln(env.Stdout, env.Version)
 		return nil
 	}
 	cmd, ok := findCommand(name)
