@@ -109,6 +109,15 @@ func TestRoot(t *testing.T) {
 	}
 }
 
+func TestVersion(t *testing.T) {
+	r := newRun(t)
+	r.env.Version = "v1.2.3"
+	r.run("--version")
+	if r.code != 0 || r.stdout != "v1.2.3\n" || r.stderr != "" {
+		t.Errorf("--version: %d %q %q", r.code, r.stdout, r.stderr)
+	}
+}
+
 func TestList(t *testing.T) {
 	r := newRun(t)
 	r.mkdir("github.com/halkn/dotfiles/.git")
